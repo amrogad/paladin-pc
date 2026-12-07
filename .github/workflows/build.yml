@@ -1,0 +1,14 @@
+name: build
+# Started by hand once a batch is done (gh workflow run build --ref <branch>),
+# not on every push: windows runners cost double the free minutes.
+on: [workflow_dispatch, pull_request]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # cmd, not pwsh: pwsh's module path breaks the Windows PowerShell the tests call.
+      - run: cargo test --workspace
+        shell: cmd
+      - run: cargo build --release

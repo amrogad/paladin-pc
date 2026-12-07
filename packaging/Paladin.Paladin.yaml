@@ -1,0 +1,19 @@
+# Template for the winget-pkgs submission (fill in at each release; see docs/RELEASING.md).
+PackageIdentifier: Paladin.Paladin
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Paladin
+PackageName: Paladin
+License: GPL-3.0-or-later
+ShortDescription: Offline adult-content blocker with a digital time lock. Free and open source.
+Installers:
+  - Architecture: x64
+    InstallerType: exe
+    InstallerUrl: https://github.com/amrogad/paladin-pc/releases/download/v0.1.0/paladin-setup.exe
+    InstallerSha256: FILL_IN
+    InstallerSwitches:
+      Silent: setup
+      SilentWithProgress: setup
+    ElevationRequirement: elevationRequired
+ManifestType: singleton
+ManifestVersion: 1.6.0

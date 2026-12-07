@@ -1,0 +1,55 @@
+[package]
+name = "paladin"
+version = "0.1.0"
+edition = "2024"
+description = "Offline adult-content blocker for Windows with a digital time lock"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+paladin-core = { path = "core" }
+anyhow = "1"
+base64 = "0.23.1"
+bytes = "1.12.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = { version = "0.10", default-features = false }
+eframe = { version = "0.36.2", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+http-body-util = "0.1.5"
+raw-window-handle = "0.6.2"
+hudsucker = { version = "0.25", default-features = false, features = ["rcgen-ca", "rustls-client", "decoder"] }
+regex = "1"
+rustls = "0.23.46"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.10"
+iana-time-zone = "0.1"
+aws-lc-rs = "1"
+tray-icon = "0.26.1"
+ureq = "3.5.2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+webpki-roots = "1.0.12"
+windows-service = "0.8.1"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging", "Win32_System_RemoteDesktop", "Win32_System_Console", "Win32_UI_Shell", "Win32_Graphics_Dwm"] }
+winreg = "0.56.0"
+lol_html = "3.0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+[features]
+# The one-file installer carries the release builds of paladin.exe and paladin-app.exe, so it is built after
+# them, with PALADIN_PAYLOAD pointing at their folder: scripts/build-setup.sh.
+setup = []
+
+[[bin]]
+name = "paladin-setup"
+path = "src/bin/paladin-setup/main.rs"
+required-features = ["setup"]
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[workspace]
+members = ["core"]

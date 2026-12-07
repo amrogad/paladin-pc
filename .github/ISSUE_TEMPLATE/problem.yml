@@ -1,0 +1,16 @@
+name: Something is broken
+description: Paladin isn't working as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What Paladin says
+      description: Paste what `paladin doctor` prints. It never includes sites.
+      render: text
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true

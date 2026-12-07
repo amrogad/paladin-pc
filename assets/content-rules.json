@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sites": [
+    {
+      "name": "Reddit",
+      "hosts": ["reddit.com"],
+      "remove": [
+        "[nsfw]:not([nsfw=\"false\"])",
+        "[is-nsfw]:not([is-nsfw=\"false\"])",
+        "[data-nsfw=\"true\"]",
+        ".over18"
+      ],
+      "remove_with_words": [
+        "shreddit-post[subreddit-prefixed-name*=\"{w}\" i]",
+        "a[href*=\"/r/\"][href*=\"{w}\" i]"
+      ],
+      "post_page": { "path": "/comments/", "marks": ["t3_{id}", "/comments/{id}/"] },
+      "flags": ["over_18", "over18", "isNsfw", "nsfw", "is_nsfw", "isOver18"]
+    },
+    {
+      "name": "X",
+      "hosts": ["x.com", "twitter.com"],
+      "flags": ["possibly_sensitive", "adult_content"]
+    },
+    {
+      "name": "Bluesky",
+      "hosts": ["bsky.app", "bsky.social", "bsky.network"],
+      "labels": ["porn", "sexual", "nudity", "sexual-figurative"]
+    }
+  ]
+}

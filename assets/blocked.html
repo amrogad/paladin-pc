@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paladin" content="blocked">
+<title>This is blocked</title>
+<style>
+{fonts}
+:root{color-scheme:light dark;--ink:#141B2D;--soft:#4A5470;--line:#D6DEEC;--card:#FFFFFF;--blue:#2563EB;--ring:#3B82F6;--page:#EFF4FC;--on-blue:#FFFFFF}
+@media (prefers-color-scheme:dark){:root{--ink:#F6F2E7;--soft:#AAB2C7;--line:#26314A;--card:#141C2E;--blue:#93B4FA;--ring:#60A5FA;--page:#0D1322;--on-blue:#0A0F1B}}
+/* Late at night the page is always dark and quiet, whatever the system theme. */
+:root.night{--ink:#E8E4DA;--soft:#9AA3B8;--line:#232C42;--card:#121929;--blue:#93B4FA;--ring:#5B8FE8;--page:#0A0F1B;--on-blue:#0A0F1B;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:40px 20px;display:flex;align-items:center;justify-content:center;background:var(--page);color:var(--ink);font-family:Nunito,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{width:100%;max-width:520px;display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center}
+h1{margin:8px 0 0;font-size:clamp(28px,4vw,38px);line-height:1.2;font-weight:800;letter-spacing:-.01em}
+p{margin:0;font-size:17px;line-height:27px;color:var(--soft)}
+.ring{position:relative;width:200px;height:200px;margin:8px 0}
+.ring svg{position:absolute;inset:0}
+.ring .breath{position:absolute;inset:34px;border-radius:50%;background:var(--ring);opacity:.18;transform:scale(.6)}
+.ring.on .breath{animation:breathe 10s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(.6)}40%{transform:scale(1)}50%{transform:scale(1)}}
+.ring .say{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.ring .time{font-size:34px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.ring .cue{font-size:15px;color:var(--soft);min-height:22px}
+button,summary{font:inherit;cursor:pointer}
+.main{min-height:52px;padding:0 28px;border:0;border-radius:14px;background:var(--blue);color:var(--on-blue);font-size:17px;font-weight:800}
+.main:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
+.more{width:100%;display:flex;flex-direction:column;gap:10px;text-align:left}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 18px}
+summary{list-style:none;min-height:52px;display:flex;align-items:center;font-size:16px;font-weight:700;color:var(--ink)}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";margin-left:auto;color:var(--soft);font-size:20px}
+details[open] summary::after{content:"\2212"}
+details > div{padding:0 0 16px}
+details p,details li{font-size:15px;line-height:24px}
+ul{margin:0;padding-left:18px;color:var(--soft)}
+a{color:var(--blue)}
+.why{font-size:14px;line-height:22px}
+@media (prefers-reduced-motion:reduce){.ring.on .breath{animation:none;transform:scale(.85)}}
+</style>
+</head>
+<body>
+<main>
+<h1>This is blocked</h1>
+<p>{reason}</p>
+
+<div class="ring" id="ring" aria-hidden="true">
+<div class="breath"></div>
+<svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="var(--line)" stroke-width="6"></circle><circle id="arc" cx="100" cy="100" r="92" fill="none" stroke="var(--ring)" stroke-width="6" stroke-linecap="round" stroke-dasharray="578" stroke-dashoffset="578" transform="rotate(-90 100 100)"></circle></svg>
+<div class="say"><span class="time" id="time">5:00</span><span class="cue" id="cue"></span></div>
+</div>
+<p id="status" role="status" aria-live="polite">The urge usually passes in a few minutes. Breathe with the circle.</p>
+<button class="main" id="wait" type="button">Wait 5 minutes</button>
+
+<div class="more">
+{reasons}
+<details>
+<summary>I need support now</summary>
+<div>
+<p>Talking to someone helps. These are free and confidential:</p>
+<ul>
+<li>Egypt: the Ministry of Health mental health line, 08008880700 or 0220816831 (free, day and night)</li>
+<li>United States: call or text 988</li>
+<li>United Kingdom: Samaritans 116 123</li>
+<li>Anywhere: findahelpline.com lists free lines in your country</li>
+</ul>
+<p>If you have an accountability partner, now is a good time to message them.</p>
+</div>
+</details>
+<details>
+<summary>This shouldn't be blocked</summary>
+<div>
+<p>Open Paladin, go to Sites and apps, and press Unblock. Sites that aren't adult open at once; anything a filter flags waits your time lock. Adult sites stay blocked.</p>
+</div>
+</details>
+</div>
+<p class="why">{next}</p>
+</main>
+<script>
+(function () {
+  var h = new Date().getHours();
+  if (h >= 22 || h < 6) document.documentElement.classList.add('night');
+  var total = 300, left = total, timer = null;
+  var ring = document.getElementById('ring'), arc = document.getElementById('arc');
+  var time = document.getElementById('time'), cue = document.getElementById('cue');
+  var status = document.getElementById('status'), btn = document.getElementById('wait');
+  function show() {
+    var m = Math.floor(left / 60), s = left % 60;
+    time.textContent = m + ':' + (s < 10 ? '0' : '') + s;
+    arc.setAttribute('stroke-dashoffset', String(578 * left / total));
+    var phase = (total - left) % 10;
+    cue.textContent = left === 0 ? '' : (phase < 4 ? 'Breathe in' : phase < 5 ? 'Hold' : 'Breathe out');
+  }
+  btn.addEventListener('click', function () {
+    if (timer) return;
+    ring.classList.add('on');
+    btn.hidden = true;
+    status.textContent = 'Breathing with you for five minutes.';
+    timer = setInterval(function () {
+      left -= 1;
+      show();
+      if (left <= 0) {
+        clearInterval(timer);
+        ring.classList.remove('on');
+        status.textContent = 'Five minutes done. You can close this tab, or keep going with your day.';
+      }
+    }, 1000);
+    show();
+  });
+})();
+</script>
+</body>
+</html>

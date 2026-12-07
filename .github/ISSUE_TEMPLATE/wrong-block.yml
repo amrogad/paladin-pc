@@ -1,0 +1,11 @@
+name: A site is blocked but shouldn't be
+description: A normal site that Paladin blocks.
+labels: [wrong-block]
+body:
+  - type: input
+    id: site
+    attributes:
+      label: Site name
+      description: Just the name, like example.com. Please don't paste full addresses or searches.
+    validations:
+      required: true
