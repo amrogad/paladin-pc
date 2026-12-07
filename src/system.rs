@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 use serde_json::json;
-use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS};
+use winreg::enums::{HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ALL_ACCESS};
 use winreg::RegKey;
 
 use crate::service::state::home;
@@ -625,6 +625,43 @@ pub fn default_denied_products() -> Vec<String> {
     .collect()
 }
 
+// ---------- "Run as administrator" compatibility setting ----------
+
+const LAYERS: &str = r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+/// On a standard account, an app set to always run as administrator only brings up a password prompt nobody
+/// can answer, so it never opens. Takes that setting off the person's apps and off the ones set for all users
+/// (their other compatibility settings stay), and returns the apps it was taken off.
+pub fn drop_run_as_admin(sid: &str) -> Vec<String> {
+    let keys = [
+        RegKey::predef(HKEY_USERS).open_subkey_with_flags(format!(r"{sid}\{LAYERS}"), KEY_ALL_ACCESS),
+        RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(LAYERS, KEY_ALL_ACCESS),
+    ];
+    let mut dropped = vec![];
+    for key in keys.into_iter().flatten() {
+        for (app, value) in key.enum_values().filter_map(|v| v.ok()) {
+            let Ok(text) = <String as winreg::types::FromRegValue>::from_reg_value(&value) else { continue };
+            let Some(rest) = without_run_as_admin(&text) else { continue };
+            let r = if rest.is_empty() { key.delete_value(&app) } else { key.set_value(&app, &rest) };
+            if r.is_ok() {
+                dropped.push(app);
+            }
+        }
+    }
+    dropped
+}
+
+/// The compatibility settings without "run as administrator", or None when it wasn't there. Empty when nothing
+/// else was set ("~" alone only marks settings made in the Properties dialog).
+fn without_run_as_admin(value: &str) -> Option<String> {
+    let flags: Vec<&str> = value.split_whitespace().collect();
+    if !flags.iter().any(|f| f.eq_ignore_ascii_case("RUNASADMIN")) {
+        return None;
+    }
+    let rest: Vec<&str> = flags.into_iter().filter(|f| !f.eq_ignore_ascii_case("RUNASADMIN")).collect();
+    Some(if rest.iter().all(|f| *f == "~") { String::new() } else { rest.join(" ") })
+}
+
 // ---------- Image File Execution Options: a cheap block by exe name ----------
 
 fn systray() -> String {
@@ -1033,6 +1070,16 @@ mod tests {
     fn every_kind_of_single_quote_is_escaped() {
         assert_eq!(ps_escape("a'b"), "a''b");
         assert_eq!(ps_escape("a\u{2019};calc;\u{2018}"), "a\u{2019}\u{2019};calc;\u{2018}\u{2018}");
+    }
+
+    #[test]
+    fn only_run_as_admin_comes_off_an_apps_compatibility_settings() {
+        assert_eq!(without_run_as_admin("~ RUNASADMIN"), Some(String::new()));
+        assert_eq!(without_run_as_admin("RUNASADMIN"), Some(String::new()));
+        assert_eq!(without_run_as_admin("~ RUNASADMIN WIN7RTM"), Some("~ WIN7RTM".into()));
+        assert_eq!(without_run_as_admin("HIGHDPIAWARE runasadmin "), Some("HIGHDPIAWARE".into()));
+        assert_eq!(without_run_as_admin("~ HIGHDPIAWARE"), None);
+        assert_eq!(without_run_as_admin(""), None);
     }
 
     #[test]

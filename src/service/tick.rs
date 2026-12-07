@@ -291,6 +291,14 @@ fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
         }
         step("took admin away again", r);
     }
+    if s.mode == Mode::User && !reveal && !s.lock_sid.is_empty() {
+        let apps = system::drop_run_as_admin(&s.lock_sid);
+        if !apps.is_empty() {
+            log(&format!("took \"run as administrator\" off {} apps", apps.len()));
+            let names: Vec<&str> = apps.iter().map(|a| a.rsplit('\\').next().unwrap_or(a)).collect();
+            s.notice(format!("{} can open now: Paladin took \"Run as administrator\" off, which a standard account can't use.", names.join(", ")), now);
+        }
+    }
 
     let off = s.protection_off(now);
     shared.off.store(off || !s.settings.keyword_filter, Ordering::Relaxed);
