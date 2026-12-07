@@ -344,9 +344,10 @@ impl App {
             ui.add_space(4.0);
             ui.label(t("Paladin", 22.0, "x", p.ink));
             ui.add_space(4.0);
-            egui::Frame::new().fill(p.chip).corner_radius(8).inner_margin(Margin { left: 8, right: 8, top: 3, bottom: 3 }).show(ui, |ui| {
-                ui.label(t("Beta", 12.0, "semi", p.soft));
-            });
+            let text = ui.painter().layout_no_wrap("Beta".into(), FontId::new(12.0, FontFamily::Name("semi".into())), p.soft);
+            let (rect, _) = ui.allocate_exact_size(text.size() + Vec2::new(16.0, 6.0), Sense::hover());
+            ui.painter().rect_filled(rect, 8, p.chip);
+            ui.painter().galley(rect.center() - text.size() / 2.0, text, p.soft);
         });
         ui.add_space(16.0);
     }
