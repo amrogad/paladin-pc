@@ -58,15 +58,16 @@ pub(crate) fn palette(theme: Theme) -> Palette {
 pub(crate) fn fonts() -> FontDefinitions {
     let mut f = FontDefinitions::default();
     for (name, bytes) in [
-        ("nunito", &include_bytes!("../../../assets/fonts/Nunito-Regular.ttf")[..]),
+        ("inter", &include_bytes!("../../../assets/fonts/Inter-Regular.ttf")[..]),
+        ("inter-semi", &include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf")[..]),
     ] {
         f.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     }
-    // Nunito only covers Latin; the built-in fonts stay behind it for anything else.
+    // Inter covers Latin, Greek and Cyrillic; the built-in fonts stay behind it for anything else.
     let fallback = f.families[&FontFamily::Proportional].clone();
-    f.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "nunito".into());
-    // Every weight draws in the regular face; size sets the hierarchy.
-    for (family, font) in [("semi", "nunito"), ("bold", "nunito"), ("x", "nunito")] {
+    f.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "inter".into());
+    // Two weights only, as on the phone: regular text, semi-bold for everything heavier.
+    for (family, font) in [("semi", "inter-semi"), ("bold", "inter-semi"), ("x", "inter-semi")] {
         let mut list = vec![font.to_string()];
         list.extend(fallback.iter().cloned());
         f.families.insert(FontFamily::Name(family.into()), list);
@@ -74,7 +75,7 @@ pub(crate) fn fonts() -> FontDefinitions {
     f
 }
 
-/// Text in one of Nunito's weights: "" regular, "semi", "bold" or "x" (extra bold).
+/// Text in Inter: "" regular; "semi", "bold" and "x" all draw semi-bold.
 pub(crate) fn t(text: impl Into<String>, size: f32, weight: &str, color: Color32) -> RichText {
     let family = if weight.is_empty() { FontFamily::Proportional } else { FontFamily::Name(weight.into()) };
     RichText::new(text).font(FontId::new(size, family)).color(color)

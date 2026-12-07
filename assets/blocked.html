@@ -12,9 +12,9 @@
 /* Late at night the page is always dark and quiet, whatever the system theme. */
 :root.night{--ink:#E8E4DA;--soft:#9AA3B8;--line:#232C42;--card:#121929;--blue:#93B4FA;--ring:#5B8FE8;--page:#0A0F1B;--on-blue:#0A0F1B;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;padding:40px 20px;display:flex;align-items:center;justify-content:center;background:var(--page);color:var(--ink);font-family:Nunito,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+body{margin:0;min-height:100vh;padding:40px 20px;display:flex;align-items:center;justify-content:center;background:var(--page);color:var(--ink);font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 main{width:100%;max-width:520px;display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center}
-h1{margin:8px 0 0;font-size:clamp(28px,4vw,38px);line-height:1.2;font-weight:800;letter-spacing:-.01em}
+h1{margin:8px 0 0;font-size:clamp(28px,4vw,38px);line-height:1.2;font-weight:600;letter-spacing:-.01em}
 p{margin:0;font-size:17px;line-height:27px;color:var(--soft)}
 .ring{position:relative;width:200px;height:200px;margin:8px 0}
 .ring svg{position:absolute;inset:0}
@@ -22,14 +22,14 @@ p{margin:0;font-size:17px;line-height:27px;color:var(--soft)}
 .ring.on .breath{animation:breathe 10s ease-in-out infinite}
 @keyframes breathe{0%,100%{transform:scale(.6)}40%{transform:scale(1)}50%{transform:scale(1)}}
 .ring .say{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-.ring .time{font-size:34px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.ring .time{font-size:34px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .ring .cue{font-size:15px;color:var(--soft);min-height:22px}
 button,summary{font:inherit;cursor:pointer}
-.main{min-height:52px;padding:0 28px;border:0;border-radius:14px;background:var(--blue);color:var(--on-blue);font-size:17px;font-weight:800}
+.main{min-height:52px;padding:0 28px;border:0;border-radius:14px;background:var(--blue);color:var(--on-blue);font-size:17px;font-weight:600}
 .main:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
 .more{width:100%;display:flex;flex-direction:column;gap:10px;text-align:left}
 details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 18px}
-summary{list-style:none;min-height:52px;display:flex;align-items:center;font-size:16px;font-weight:700;color:var(--ink)}
+summary{list-style:none;min-height:52px;display:flex;align-items:center;font-size:16px;font-weight:600;color:var(--ink)}
 summary::-webkit-details-marker{display:none}
 summary::after{content:"+";margin-left:auto;color:var(--soft);font-size:20px}
 details[open] summary::after{content:"\2212"}

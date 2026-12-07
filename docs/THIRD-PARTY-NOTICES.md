@@ -4,7 +4,7 @@ Paladin is free software under the GNU General Public License, version 3 or late
 
 ## Bundled
 
-- **Nunito** font, by Vernon Adams, Cyreal and Jacques Le Bailly. SIL Open Font License 1.1, in `assets/fonts/OFL.txt`.
+- **Inter** font, by Rasmus Andersson and the Inter Project Authors. SIL Open Font License 1.1, in `assets/fonts/OFL.txt`.
 - **Rust crates** listed in `Cargo.lock`, under their own licenses (MIT, Apache-2.0, BSD, ISC, MPL-2.0 and similar). Run `cargo license` for the full list with each license.
 
 ## Downloaded at setup, not bundled

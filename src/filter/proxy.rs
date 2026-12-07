@@ -87,14 +87,14 @@ const NOTICE_PAGE: &str = include_str!("../../assets/notice.html");
 const BLOCKED_PAGE: &str = include_str!("../../assets/blocked.html");
 const NEXT_STEP: &str = "<p style=\"font-size:15px;line-height:24px\">If this site shouldn't be blocked, open Paladin, go to Sites and apps, and press Unblock. Sites that aren't adult open at once.</p>";
 
-/// Nunito, cut down to plain English letters, so the page looks the same on a PC that doesn't have it.
+/// Inter, cut down to plain Latin letters, so the page looks the same on a PC that doesn't have it.
 static NOTICE_FONTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     use base64::Engine;
     let face = |weight: u16, bytes: &[u8]| {
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-        format!("@font-face{{font-family:Nunito;font-weight:{weight};src:url(data:font/woff2;base64,{data}) format(\"woff2\")}}")
+        format!("@font-face{{font-family:Inter;font-weight:{weight};src:url(data:font/woff2;base64,{data}) format(\"woff2\")}}")
     };
-    face(400, include_bytes!("../../assets/fonts/Nunito-Regular-ascii.woff2")) + &face(800, include_bytes!("../../assets/fonts/Nunito-ExtraBold-ascii.woff2"))
+    face(400, include_bytes!("../../assets/fonts/Inter-Regular-ascii.woff2")) + &face(600, include_bytes!("../../assets/fonts/Inter-SemiBold-ascii.woff2"))
 });
 
 fn escape(s: &str) -> String {
