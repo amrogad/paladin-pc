@@ -25,31 +25,31 @@ pub const SERVICES: &[Service] = &[
     Service {
         id: "quad9",
         name: "Quad9",
-        note: "Blocks malware only. Paladin's own lists do the adult blocking.",
+        note: "Malware only. Paladin's lists block adult sites.",
         servers: &[],
     },
     Service {
         id: "cleanbrowsing",
         name: "CleanBrowsing Adult",
-        note: "Blocks adult sites, a second layer behind Paladin's lists.",
+        note: "Blocks adult sites. Also some piracy and streaming sites.",
         servers: &[("185.228.168.10", "doh.cleanbrowsing.org", "/doh/adult-filter/")],
     },
     Service {
         id: "dns4eu",
         name: "DNS4EU Child",
-        note: "Blocks adult sites and malware. Run in the EU.",
+        note: "Blocks adult sites and malware. Run by the EU.",
         servers: &[("86.54.11.12", "child.joindns4.eu", "/dns-query"), ("86.54.11.212", "child.joindns4.eu", "/dns-query")],
     },
     Service {
         id: "cloudflare",
         name: "Cloudflare Family",
-        note: "Blocks adult sites and malware.",
+        note: "Blocks adult sites and malware. Also some piracy sites.",
         servers: &[("1.1.1.3", "family.cloudflare-dns.com", "/dns-query"), ("1.0.0.3", "family.cloudflare-dns.com", "/dns-query")],
     },
     Service {
         id: "adguard",
         name: "AdGuard Family",
-        note: "Blocks adult sites, ads and trackers.",
+        note: "Blocks adult sites, ads and trackers. Also some piracy sites.",
         servers: &[("94.140.14.15", "family.adguard-dns.com", "/dns-query"), ("94.140.15.16", "family.adguard-dns.com", "/dns-query")],
     },
 ];

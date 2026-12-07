@@ -406,14 +406,13 @@ impl App {
     }
 
     fn sites(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
-        let wait = pc_wait(st);
-        self.block_card(ui, ctx, p, st, &wait);
-        self.install_card(ui, ctx, p, &wait);
+        self.block_card(ui, ctx, p, st);
+        self.install_card(ui, ctx, p);
     }
 
     /// Blocking an app or site, with how long unblocking it waits: the time lock, longer, or never. A longer
     /// wait is one of the person's own rules, listed below the form.
-    fn block_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value, wait: &str) {
+    fn block_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
         const WAITS: [(&str, &str); 6] = [("Time lock", ""), ("1 day", "24"), ("3 days", "72"), ("1 week", "7d"), ("30 days", "30d"), ("Never", "never")];
         let rules = st["rules"].as_array().cloned().unwrap_or_default();
         let waiting: Vec<String> = st["requests"].as_array().into_iter().flatten().filter_map(|r| r["what"].as_str()).map(|w| w.to_lowercase()).collect();
@@ -470,9 +469,9 @@ impl App {
             });
             ui.add_space(12.0);
             note(ui, p, &if site {
-                format!("Blocking applies now. Normal sites unblock at once, ones you blocked wait {wait}, adult sites never.")
+                "Blocking applies now. Adult sites never unblock.".to_string()
             } else {
-                format!("Blocking applies now. Allowing an app again waits {wait}. An app name covers every app with that word in it.")
+                "Blocking applies now. A name covers every app with that word in it.".to_string()
             }, 14.0);
             if rules.is_empty() {
                 return;
@@ -637,7 +636,7 @@ impl App {
 
     /// Tier 1 of installing: search winget's catalog and install at once; apps that can get around the
     /// filter wait the time lock. Installer files go through the right-click "Install with Paladin" instead.
-    fn install_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, wait: &str) {
+    fn install_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette) {
         let (results, found_note, searching) = {
             let f = self.found.lock().unwrap();
             (f.results.clone(), f.note.clone(), f.busy)
@@ -645,7 +644,7 @@ impl App {
         card(ui, p, |ui| {
             title(ui, p, "Install an app");
             ui.add_space(4.0);
-            note(ui, p, &format!("Apps install at once. VPNs, proxies, browsers and remote-access apps wait {wait}."), 14.0);
+            note(ui, p, "VPNs, proxies, browsers and remote-access apps wait the time lock.", 14.0);
             ui.add_space(14.0);
             let mut go = false;
             ui.horizontal(|ui| {
@@ -699,7 +698,7 @@ impl App {
                 });
             }
             ui.add_space(14.0);
-            note(ui, p, &format!("For an installer file, right-click it and choose Install with Paladin. It waits {wait}."), 13.5);
+            note(ui, p, "Got an installer file? Right-click it, then Install with Paladin.", 13.5);
         });
     }
 
@@ -934,9 +933,9 @@ impl App {
         let current = st["dns_service"].as_str().unwrap_or("quad9");
         let picked = services.iter().find(|v| v["id"] == current);
         let shown = picked.and_then(|v| v["name"].as_str()).unwrap_or("");
-        let hint = format!("{} Switching applies at once.", picked.and_then(|v| v["note"].as_str()).unwrap_or(""));
+        let hint = picked.and_then(|v| v["note"].as_str()).unwrap_or("");
         let mut choice = None;
-        row(ui, p, "DNS service", Some(hint.trim()), 220.0, |ui| {
+        row(ui, p, "DNS service", Some(hint), 220.0, |ui| {
             combo(ui, p, "dns-service", shown, 200.0, |ui| {
                 for v in services {
                     if ui.selectable_label(v["id"] == current, t(v["name"].as_str().unwrap_or(""), 16.0, "", p.ink)).clicked() {

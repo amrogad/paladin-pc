@@ -78,7 +78,7 @@ pub(crate) fn fonts() -> FontDefinitions {
 /// Text in Inter: "" regular; "semi", "bold" and "x" all draw semi-bold.
 pub(crate) fn t(text: impl Into<String>, size: f32, weight: &str, color: Color32) -> RichText {
     let family = if weight.is_empty() { FontFamily::Proportional } else { FontFamily::Name(weight.into()) };
-    RichText::new(text).font(FontId::new(size, family)).color(color)
+    RichText::new(text).font(FontId::new(size, family)).color(color).line_height(Some((size * 1.4).round()))
 }
 
 pub(crate) fn texture(ctx: &egui::Context, name: &str, side: usize, rgba: &[u8]) -> TextureHandle {
