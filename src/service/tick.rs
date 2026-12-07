@@ -321,7 +321,7 @@ fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
                     *said = msg;
                 }
             }
-            match crate::system::provision::ensure_parts() {
+            match crate::system::provision::ensure_parts(&s.dns_service) {
                 Ok(()) => SETUP_CHECKED.store(now, Ordering::Relaxed),
                 Err(e) => log(&format!("checking the setup failed, will try again: {e:#}")),
             }

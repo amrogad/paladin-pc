@@ -266,6 +266,8 @@ pub struct State {
     pub retired: bool,
     /// The first-start setup (DNS filter, firewall rules, browser block) has run.
     pub provisioned: bool,
+    /// Which service the DNS filter asks (`filter::upstreams`); empty is the default, Quad9.
+    pub dns_service: String,
     /// AdGuard's stored query log and statistics were cleared, and Paladin's own log from before 16 Nov deleted unread.
     pub history_cleared: bool,
     /// App Control was rebuilt with only the person's own app locks while the browser block is off.

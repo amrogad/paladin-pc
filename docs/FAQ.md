@@ -9,6 +9,9 @@ Yes. Add your own rule under Sites and apps. Pick an app or a site and how long 
 **I need a VPN or Tailscale for work.**
 Install it from Sites and apps. Like every VPN, it waits your time lock once, because a VPN can send traffic around the filter.
 
+**Which DNS service should I pick?**
+Paladin's own filter blocks adult sites whichever you pick; the DNS service answers for the sites it lets through. Quad9, the default, adds malware blocking only. CleanBrowsing Adult, DNS4EU Child, Cloudflare Family and AdGuard Family block adult sites too, as a second layer. Change it under Rules, DNS service. It applies at once, and Paladin checks a service answers before switching to it. If a site stays blocked after Paladin unblocked it, the service you picked blocks it too: switch back to Quad9.
+
 **An adult site got through.**
 Block it in Sites and apps; that applies at once. Report it in an issue if you're comfortable naming it.
 

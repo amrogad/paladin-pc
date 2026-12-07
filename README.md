@@ -32,6 +32,7 @@ Until you press **Start my time lock** on the Rules page, nothing waits. Use the
 ## What it does
 
 - Blocks adult sites in every app, using a filter that runs on your own PC.
+- Lets you pick the DNS service behind that filter: Quad9, or one of four family filters (CleanBrowsing, DNS4EU, Cloudflare, AdGuard) as a second layer. Switching applies at once, so if one stops working you move to another.
 - Filters searches in Edge. Adult searches, NSFW posts on Reddit and adult-content settings on a few social sites stay closed. Other sites pass through untouched.
 - Keeps one browser. Other browsers can't run, because they could go around the filter. Edge is the way onto the web.
 - Your own rules. Block any app or site, and choose how long unblocking it waits: a day, a week, up to 30 days, or never.
@@ -45,7 +46,7 @@ Until you press **Start my time lock** on the Rules page, nothing waits. Use the
 
 | Change | Applies |
 | --- | --- |
-| Block a site or app, add a rule, make the lock longer | At once |
+| Block a site or app, add a rule, make the lock longer, switch DNS service | At once |
 | Unblock a flagged site, remove a rule, shorten the lock, install a VPN or browser | After the lock |
 | Pause Paladin | After the lock, then everything turns off by itself, with a notification |
 | Remove Paladin | At once, but only while paused |

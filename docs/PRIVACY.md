@@ -8,7 +8,11 @@ Paladin collects nothing. There is no account, no server and no analytics.
 - A short service log of Paladin's own events, like "pass over" or "certificate put back". It never names a site.
 - The local DNS filter (AdGuard Home) runs with its query log and statistics switched off. Paladin checks this every few minutes and clears anything stored.
 
-## What leaves your device, and only if you set it up
+## What leaves your device
+
+- **Lookups the filter lets through.** Like any DNS, the local filter asks an outside DNS service for the address of each site it doesn't block: Quad9 by default, or the one you pick under Rules. That service sees the site's name (never the page), under its own privacy policy. The lookups go encrypted.
+
+The rest leaves only if you set it up:
 
 - **Site checks.** When you ask to unblock a site, Paladin asks two public family DNS services (Cloudflare Family and OpenDNS FamilyShield) whether that one name is adult.
 - **An AI app, if you connect one.** Paladin has no chat and holds no AI key. If you connect your own AI app with `paladin mcp`, that app's company gets what you type there, under its own terms. Paladin answers the app's questions (status, waiting requests) and saves nothing.
