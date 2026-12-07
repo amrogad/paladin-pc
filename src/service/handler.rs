@@ -1467,6 +1467,7 @@ mod tests {
     #[test]
     fn unlocking_an_app_waits_its_rule_and_a_later_rule_still_holds() {
         let mut state = State::default();
+        state.settled = true;
         state.locked_apps = vec!["game.exe".into(), "snapchat.exe".into(), "bad.exe".into()];
         state.custom_rules.insert("app:snapchat".into(), 168);
         state.custom_rules.insert("app:bad".into(), paladin_core::rules::RULE_NEVER);
