@@ -444,6 +444,10 @@ pub fn retire(s: &mut State) -> Result<String> {
             run("reg.exe", &["delete", &format!(r"HKLM\Software\Classes\SystemFileAssociations\{ext}\shell\PaladinInstall"), "/f"]).map(|_| ())
         }),
     );
+    try_step(
+        "notifications",
+        system::ps(r#"Get-ChildItem Registry::HKEY_USERS | ForEach-Object { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "Registry::$($_.Name)\Software\Classes\paladin", "Registry::$($_.Name)\Software\Classes\AppUserModelId\amrogad.Paladin" }"#).map(|_| ()),
+    );
     system::refresh_browser_policy();
     // Any failed step keeps Paladin's folder and service, so starting again (or Remove again) finishes it.
     if done.iter().any(|d| d.contains("FAILED")) {

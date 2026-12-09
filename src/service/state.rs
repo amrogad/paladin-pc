@@ -359,7 +359,8 @@ impl State {
     }
 
 
-    /// Keeps the last 20, which is more than the window can miss between two looks.
+    /// Keeps the last 20, which is more than the window can miss between two looks. The window shows each as a
+    /// notification: the first line is its title, the rest its detail.
     pub fn notice(&mut self, text: String, now: i64) {
         self.next_notice += 1;
         self.notices.push(Notice { id: self.next_notice, text, at: now });

@@ -18,23 +18,71 @@ thread_local! {
 /// The tray icon's own window, which notifications are sent through.
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 
-/// Shows a Windows notification from the icon by the clock. The tray library numbers its icons itself, so the
-/// first few numbers are tried until Windows takes one.
+/// Windows shows Paladin's name and icon on its notifications from this ID, and a click on one opens Paladin
+/// through the paladin: link. Both live in the account's own registry, set each time the window starts.
+const APP_ID: &str = "amrogad.Paladin";
+
+pub fn register_notifications() -> std::io::Result<()> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let icon = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Paladin").join("icon.png");
+    let png = include_bytes!("../../../assets/icon.png");
+    if std::fs::read(&icon).ok().as_deref() != Some(&png[..]) {
+        std::fs::create_dir_all(icon.parent().unwrap_or(&icon))?;
+        std::fs::write(&icon, png)?;
+    }
+    let (classes, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Classes")?;
+    let (id, _) = classes.create_subkey(format!(r"AppUserModelId\{APP_ID}"))?;
+    id.set_value("DisplayName", &"Paladin")?;
+    id.set_value("IconUri", &icon.display().to_string())?;
+    let (link, _) = classes.create_subkey("paladin")?;
+    link.set_value("", &"URL:Paladin")?;
+    link.set_value("URL Protocol", &"")?;
+    // The link only ever opens the window: nothing from it is passed on.
+    let (open, _) = link.create_subkey(r"shell\open\command")?;
+    open.set_value("", &format!("\"{}\" --open", std::env::current_exe()?.display()))?;
+    Ok(())
+}
+
+/// Shows a notification: the first line of `text` as its title, the rest below it. Clicking it opens Paladin.
 pub fn notify(text: &str) -> bool {
-    use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NIF_INFO, NIIF_INFO, NIM_MODIFY, NOTIFYICONDATAW};
+    toast(text).is_ok() || balloon(text)
+}
+
+fn toast(text: &str) -> windows::core::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let (title, body) = text.split_once('\n').unwrap_or((text, ""));
+    let body = if body.trim().is_empty() { String::new() } else { format!("<text>{}</text>", esc(body.trim())) };
+    let xml = format!(
+        r#"<toast launch="paladin:open" activationType="protocol"><visual><binding template="ToastGeneric"><text>{}</text>{body}</binding></visual></toast>"#,
+        esc(title.trim())
+    );
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)
+}
+
+/// The tray's own balloon, for when Windows' notifications can't be reached. The tray library numbers its
+/// icons itself, so the first few numbers are tried until Windows takes one.
+fn balloon(text: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NIF_INFO, NIIF_NONE, NIM_MODIFY, NOTIFYICONDATAW};
     let hwnd = TRAY_HWND.load(Ordering::Relaxed);
     if hwnd == 0 {
         return false;
     }
+    let (title, body) = text.split_once('\n').unwrap_or((text, ""));
     let mut nid: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     nid.hWnd = hwnd as HWND;
     nid.uFlags = NIF_INFO;
-    nid.dwInfoFlags = NIIF_INFO;
-    for (dst, src) in nid.szInfoTitle.iter_mut().zip("Paladin".encode_utf16().take(63)) {
+    nid.dwInfoFlags = NIIF_NONE;
+    for (dst, src) in nid.szInfoTitle.iter_mut().zip(title.trim().encode_utf16().take(63)) {
         *dst = src;
     }
-    for (dst, src) in nid.szInfo.iter_mut().zip(text.encode_utf16().take(255)) {
+    for (dst, src) in nid.szInfo.iter_mut().zip(if body.trim().is_empty() { title } else { body }.trim().encode_utf16().take(255)) {
         *dst = src;
     }
     (1..=16).any(|id| {

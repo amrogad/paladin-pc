@@ -3291,6 +3291,7 @@ dependencies = [
  "tray-icon",
  "ureq",
  "webpki-roots 1.0.12",
+ "windows",
  "windows-service",
  "windows-sys 0.61.2",
  "winreg",

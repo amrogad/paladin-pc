@@ -109,6 +109,7 @@ const TOUR_STEPS: usize = 6;
 fn watch_notices() {
     let seen_file = tour_marker().with_file_name("notices-seen");
     std::thread::spawn(move || {
+        let _ = tray::register_notifications();
         let mut seen: u64 = std::fs::read_to_string(&seen_file).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         loop {
             let status: Option<Value> = ipc::ask("status-json", "").ok().and_then(|t| serde_json::from_str(&t).ok());
