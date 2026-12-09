@@ -811,7 +811,11 @@ impl App {
         let passes_on = st["delay_minutes"].as_i64().unwrap_or(0) >= paladin::service::passes::MIN_LOCK_HOURS * 60;
         let (head, sub) = if paused {
             let more = if unfinished { " Setup isn't finished yet either." } else { "" };
-            ("Paused".to_string(), format!("Everything is off until you resume.{more}"))
+            // A locked account is admin while paused, from its next sign-in; nobody is signed out for it.
+            static ADMIN_NOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let sign_in = st["route"] == "user" && !*ADMIN_NOW.get_or_init(paladin::system::signed_in_as_admin);
+            let admin = if sign_in { " To use admin, sign out and back in." } else { "" };
+            ("Paused".to_string(), format!("Everything is off until you resume.{admin}{more}"))
         } else if !pass_left.is_empty() {
             ("Off for a pass".to_string(), format!("Everything comes back on at {} ({pass_left} from now).", st["back_at"].as_str().unwrap_or("")))
         } else if unfinished {

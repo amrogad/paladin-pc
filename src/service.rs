@@ -163,11 +163,7 @@ fn auto_apply(state: &Mutex<State>, shared: &Shared, group: Option<&crate::servi
                 Ok(Some(_)) => {
                     let mut s = lock(state);
                     g.mirror(&mut s, now);
-                    let text = if r.what == "pause" {
-                        "Paladin is paused: everything is off until you resume.".to_string()
-                    } else {
-                        format!("Done: {}.", r.what)
-                    };
+                    let text = if r.what == "pause" { paused_text(&s) } else { done_text(&r.what) };
                     s.notice(text, now);
                 }
                 Ok(None) => {}
@@ -181,19 +177,14 @@ fn auto_apply(state: &Mutex<State>, shared: &Shared, group: Option<&crate::servi
         let gone: Vec<(String, i64)> = s.watching.iter().filter(|(id, _)| !waiting.contains_key(*id)).map(|(_, w)| w.clone()).collect();
         for (what, ready) in gone {
             if ready <= now {
-                s.notice(format!("Done: {what}."), now);
+                s.notice(done_text(&what), now);
             }
         }
         s.watching = waiting;
     }
-    pause_warnings(state, group, now);
-    let ready: Vec<(u32, Kind, String)> = lock(state)
-        .requests
-        .iter()
-        .filter(|r| r.ready_at() <= now && r.kind != Kind::Retire)
-        .map(|r| (r.id, r.kind, if r.arg.is_empty() { r.kind.label().to_string() } else { format!("{} {}", r.kind.label(), r.arg) }))
-        .collect();
-    for (id, kind, what) in ready {
+    let ready: Vec<(u32, Kind, String)> =
+        lock(state).requests.iter().filter(|r| r.ready_at() <= now && r.kind != Kind::Retire).map(|r| (r.id, r.kind, r.arg.clone())).collect();
+    for (id, kind, arg) in ready {
         let (reply, job) = {
             let mut s = lock(state);
             let mut ctx = Ctx { state: &mut s, group, shared, caller: None, elevated: false, caller_exe: None, now, job: None };
@@ -211,10 +202,11 @@ fn auto_apply(state: &Mutex<State>, shared: &Shared, group: Option<&crate::servi
             continue;
         }
         let text = match kind {
-            Kind::Admin => "The admin password is out. Open Paladin to see it.".to_string(),
-            Kind::Pause => "Paladin is paused: everything is off until you resume.".to_string(),
-            _ if reply.trim().is_empty() => format!("Done: {what}."),
-            _ => reply.lines().next().unwrap_or_default().to_string(),
+            Kind::Admin => "The admin password is out\nOpen Paladin to see it.".to_string(),
+            Kind::Pause => paused_text(&s),
+            Kind::Setting => setting_text(&arg),
+            _ if reply.trim().is_empty() => format!("Done: {} {arg}", kind.label()).trim_end().to_string(),
+            _ => first_sentence(&reply),
         };
         s.notice(text, now);
     }
@@ -223,33 +215,61 @@ fn auto_apply(state: &Mutex<State>, shared: &Shared, group: Option<&crate::servi
     }
 }
 
-/// On a locked account a pause signs you out so you sign back in as admin, so the last
-/// 10 minutes of its wait warn at 10, 5 and 1 minute.
-fn pause_warnings(state: &Mutex<State>, group: Option<&crate::service::group::Group>, now: i64) {
-    use crate::service::state::{Kind, Mode};
-    static WARNED: Mutex<(i64, usize)> = Mutex::new((0, 0));
-    let shared: Vec<i64> = group.map(|g| g.view(now).requests).unwrap_or_default().iter().filter(|r| r.what == "pause").map(|r| r.ready).collect();
-    let mut s = lock(state);
-    if s.mode != Mode::User || s.lock_sid.is_empty() || s.paused {
-        return;
+/// What a pause that just applied says.
+fn paused_text(s: &State) -> String {
+    // No sign-out: a pause that applies by itself can land in the middle of a game.
+    if s.mode == state::Mode::User && !s.lock_sid.is_empty() {
+        "Paladin is paused\nEverything is off. To use admin, sign out and back in when you're ready.".into()
+    } else {
+        "Paladin is paused\nEverything is off until you resume.".into()
     }
-    let Some(ready) = s.requests.iter().filter(|r| r.kind == Kind::Pause).map(|r| r.ready_at()).chain(shared).min() else {
-        return;
-    };
-    let stage = match ready - now {
-        l if l <= 0 => return,
-        l if l <= 60 => 3,
-        l if l <= 300 => 2,
-        l if l <= 600 => 1,
-        _ => return,
-    };
-    let mut w = lock(&WARNED);
-    if w.0 == ready && w.1 >= stage {
-        return;
+}
+
+/// A shared change that waited, as people say it: "remove the rule for the site x.com" is "Your rule for x.com
+/// is gone".
+fn done_text(what: &str) -> String {
+    let name = |rest: &str| rest.split_once(' ').map_or(rest, |(_, n)| n).to_string();
+    if let Some(rest) = what.strip_prefix("remove the rule for the ") {
+        return format!("Your rule for {} is gone", name(rest));
     }
-    *w = (ready, stage);
-    let when = ["in 10 minutes", "in 5 minutes", "in a minute"][stage - 1];
-    s.notice(format!("Paladin signs you out {when} to pause. Save your work, then sign back in as admin."), now);
+    if let Some((target, wait)) = what.strip_prefix("the ").and_then(|r| r.strip_suffix(" to unblock")).and_then(|r| r.split_once(" waits ")) {
+        return format!("{} now waits {wait} to unblock", name(target));
+    }
+    match what {
+        "site filter off" => "The adult filter is off".into(),
+        "an instant time lock" => "Changes don't wait any more".into(),
+        _ => what.strip_prefix("a time lock of ").map_or_else(|| format!("Done: {what}"), |wait| format!("Changes now wait {wait}")),
+    }
+}
+
+/// The same for one of this PC's own settings ("delay-minutes=120").
+fn setting_text(arg: &str) -> String {
+    use passes::Setting;
+    let read = arg.split_once('=').and_then(|(name, v)| v.trim().parse::<i64>().ok().and_then(|v| Setting::read(name, v)));
+    let Some((setting, v)) = read else {
+        return format!("Done: {arg}");
+    };
+    let label = match setting {
+        Setting::DelayMinutes if v <= 0 => return "Changes don't wait any more".into(),
+        Setting::DelayMinutes => return format!("Changes now wait {}", setting.show(v)),
+        Setting::PassesPerWeek => return format!("{v} passes a week now"),
+        Setting::PassMinutes => return format!("Passes last {v} minutes now"),
+        Setting::DnsFilter => "The adult filter",
+        Setting::KeywordFilter => "\"Filter page addresses\"",
+        Setting::BlockBrowsers => "\"One browser only\"",
+        Setting::ListedNever => "\"Never unblock listed sites\"",
+    };
+    format!("{label} is {} now", setting.show(v))
+}
+
+/// A reply's first sentence, so a notification reads at a glance.
+fn first_sentence(reply: &str) -> String {
+    let line = reply.lines().next().unwrap_or_default().trim();
+    let first = line.find(". ").map_or(line, |i| &line[..i]).trim_end_matches('.');
+    match first.char_indices().nth(120) {
+        Some((cut, _)) => format!("{}…", first[..cut].trim_end()),
+        None => first.to_string(),
+    }
 }
 
 fn watchdog() {
@@ -512,6 +532,18 @@ mod tests {
         assert_eq!(s.settings.passes_per_week, 3);
         assert_eq!(s.requests.iter().map(|r| r.kind).collect::<Vec<_>>(), vec![Kind::Retire, Kind::Setting]);
         assert_eq!(s.notices.len(), 1);
-        assert!(s.notices[0].text.contains("passes-per-week"), "{}", s.notices[0].text);
+        assert_eq!(s.notices[0].text, "3 passes a week now");
+    }
+
+    #[test]
+    fn notices_read_like_people_talk() {
+        assert_eq!(done_text("remove the rule for the site example.com"), "Your rule for example.com is gone");
+        assert_eq!(done_text("the app snapchat waits 2 hours to unblock"), "snapchat now waits 2 hours to unblock");
+        assert_eq!(done_text("a time lock of 2 hours"), "Changes now wait 2 hours");
+        assert_eq!(done_text("an instant time lock"), "Changes don't wait any more");
+        assert_eq!(done_text("site filter off"), "The adult filter is off");
+        assert_eq!(setting_text("delay-minutes=120"), format!("Changes now wait {}", paladin_core::rules::lock_text(120)));
+        assert_eq!(setting_text("block-browsers=0"), "\"One browser only\" is off now");
+        assert_eq!(first_sentence("Unblocked example.com. It opens in a minute.\nMore"), "Unblocked example.com");
     }
 }

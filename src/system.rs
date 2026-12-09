@@ -939,6 +939,37 @@ pub fn is_admin(sid: &str) -> Result<bool> {
     Ok(admin_members()?.iter().any(|m| m == sid))
 }
 
+/// Whether this process's own sign-in carries the Administrators group, elevated or not. An account made admin
+/// gets it only from its next sign-in.
+pub fn signed_in_as_admin() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{
+        CreateWellKnownSid, EqualSid, GetTokenInformation, TokenGroups, WinBuiltinAdministratorsSid, SECURITY_MAX_SID_SIZE, TOKEN_GROUPS, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut admins = [0u8; SECURITY_MAX_SID_SIZE as usize];
+        let mut size = SECURITY_MAX_SID_SIZE;
+        let mut token: HANDLE = std::ptr::null_mut();
+        if CreateWellKnownSid(WinBuiltinAdministratorsSid, std::ptr::null_mut(), admins.as_mut_ptr().cast(), &mut size) == 0
+            || OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0
+        {
+            return false;
+        }
+        let mut len = 0u32;
+        GetTokenInformation(token, TokenGroups, std::ptr::null_mut(), 0, &mut len);
+        // u64s keep the buffer aligned for the pointers inside it.
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        let ok = GetTokenInformation(token, TokenGroups, buf.as_mut_ptr().cast(), len, &mut len) != 0;
+        CloseHandle(token);
+        if !ok {
+            return false;
+        }
+        let groups = &*(buf.as_ptr() as *const TOKEN_GROUPS);
+        std::slice::from_raw_parts(groups.Groups.as_ptr(), groups.GroupCount as usize).iter().any(|g| EqualSid(g.Sid, admins.as_mut_ptr().cast()) != 0)
+    }
+}
+
 /// True when Windows' recovery screens (WinRE) are switched on.
 pub fn recovery_enabled() -> bool {
     run("reagentc.exe", &["/info"]).is_ok_and(|(_, t)| {

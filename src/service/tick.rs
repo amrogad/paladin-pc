@@ -29,7 +29,6 @@ static ADMIN_CHECKED: AtomicI64 = AtomicI64::new(0);
 static SETUP_CHECKED: AtomicI64 = AtomicI64::new(0);
 static EXIT_CHECKED: AtomicI64 = AtomicI64::new(0);
 static PAUSE_ADMIN_GIVEN: AtomicBool = AtomicBool::new(false);
-static JUST_PAUSED: AtomicBool = AtomicBool::new(false);
 static DNS_SEEN: Mutex<(String, i64)> = Mutex::new((String::new(), 0));
 
 /// What the last check found, for an honest status. Nothing in here says anything about browsing.
@@ -221,7 +220,6 @@ fn drop_new_admins(s: &State) {
 fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
     if s.mode == Mode::User && s.paused && !s.pause_admin {
         s.pause_admin = true;
-        JUST_PAUSED.store(true, Ordering::Relaxed);
         log("paused: the admin password is out until resume");
     } else if s.pause_admin && !(s.mode == Mode::User && s.paused) {
         match crate::service::handler::rotate_admin() {
@@ -245,22 +243,15 @@ fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
             Err(e) => log(&format!("changing the admin password after the pause failed, will retry: {e:#}")),
         }
     }
-    // While paused, the person's own account is admin: a fresh pause signs them out (the window warned at 10,
-    // 5 and 1 minute) so they sign back in as admin.
+    // While paused, the person's own account is admin from its next sign-in. Nobody is signed out for it: a pause
+    // that applies by itself can land in the middle of a game.
     if s.pause_admin && !s.lock_sid.is_empty() && !PAUSE_ADMIN_GIVEN.load(Ordering::Relaxed) {
         let r = system::is_admin(&s.lock_sid).and_then(|admin| if admin { Ok(false) } else { system::add_admin(&s.lock_sid).map(|_| true) });
         match r {
             Ok(added) => {
                 PAUSE_ADMIN_GIVEN.store(true, Ordering::Relaxed);
                 if added {
-                    log("paused: your account is admin until resume");
-                    if JUST_PAUSED.swap(false, Ordering::Relaxed) {
-                        if let Err(e) = system::sign_out(&s.lock_sid) {
-                            log(&format!("signing out for the pause failed: {e:#}"));
-                        }
-                    } else {
-                        let _ = system::run_for("msg.exe", &["*", "Paladin is paused and your account is admin now. Sign out and back in to use it."], 30);
-                    }
+                    log("paused: your account is admin until resume, from its next sign-in");
                 }
             }
             Err(e) => log(&format!("making your account admin for the pause failed, will retry: {e:#}")),
@@ -296,7 +287,7 @@ fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
         if !apps.is_empty() {
             log(&format!("took \"run as administrator\" off {} apps", apps.len()));
             let names: Vec<&str> = apps.iter().map(|a| a.rsplit('\\').next().unwrap_or(a)).collect();
-            s.notice(format!("{} can open now: Paladin took \"Run as administrator\" off, which a standard account can't use.", names.join(", ")), now);
+            s.notice(format!("{} can open now\nPaladin took off \"Run as administrator\", which this account can't use.", names.join(", ")), now);
         }
     }
 

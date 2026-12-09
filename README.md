@@ -40,7 +40,7 @@ Until you press **Start my time lock** on the Rules page, nothing waits. Use the
 - Locked notes. Seal away a text, like a password, that opens only after a wait you pick.
 - Optional passes. With a lock of 12 hours or more, you can give yourself a few passes a week. A pass turns everything off for a while and puts it all back after.
 - Syncs your PCs over home Wi-Fi, encrypted, with no server in between. (Syncing with the phone app isn't supported yet.)
-- Leaves cleanly. Pause Paladin, wait the lock, and it switches everything off and gives your admin rights back. While paused, you can remove it from the app or from Apps & features.
+- Leaves cleanly. Pause Paladin, wait the lock, and it switches everything off and gives your admin rights back from your next sign-in. While paused, you can remove it from the app or from Apps & features.
 
 ## The time lock
 
