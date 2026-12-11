@@ -145,6 +145,8 @@ fn apply_choices(lock_minutes: i64, allow: &[String]) -> Vec<String> {
         let mut last = String::new();
         for _ in 0..20 {
             match ipc::ask(cmd, arg) {
+                // The service answered but couldn't do it: asking again won't help.
+                Ok(reply) if reply.starts_with("That didn't work") => return Err(reply),
                 Ok(reply) => return Ok(reply),
                 Err(e) => last = format!("{e:#}"),
             }

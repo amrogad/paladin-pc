@@ -28,6 +28,8 @@ const RECHECK: i64 = 600;
 static ADMIN_CHECKED: AtomicI64 = AtomicI64::new(0);
 static SETUP_CHECKED: AtomicI64 = AtomicI64::new(0);
 static VM_CHECKED: AtomicI64 = AtomicI64::new(0);
+/// When Windows last refused the app block. A refused try can take many seconds, so it waits for the slower checks.
+static APP_BLOCK_REFUSED: AtomicI64 = AtomicI64::new(0);
 static EXIT_CHECKED: AtomicI64 = AtomicI64::new(0);
 static PAUSE_ADMIN_GIVEN: AtomicBool = AtomicBool::new(false);
 static DNS_SEEN: Mutex<(String, i64)> = Mutex::new((String::new(), 0));
@@ -333,9 +335,12 @@ fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
         h.certificate = ca_ok;
         step("certificate put back", ca);
         if s.settings.block_browsers {
-            if s.browsers_off_applied {
-                // Back from "browsers allowed": the full policy, browsers included, goes back on.
+            if s.browsers_off_applied && now - APP_BLOCK_REFUSED.load(Ordering::Relaxed) >= RECHECK {
+                // Back from "browsers allowed", or a change Windows didn't take: the full policy goes on.
                 let r = handler::apply_app_locks(s);
+                if r.is_err() {
+                    APP_BLOCK_REFUSED.store(now, Ordering::Relaxed);
+                }
                 s.browsers_off_applied = r.is_err();
                 step("browser block back on", r.map(|_| true));
             }

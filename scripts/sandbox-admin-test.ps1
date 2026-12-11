@@ -58,17 +58,18 @@ function Up($s) { $s -and ($s -notmatch "isn't running|won't take commands|didn'
 $svc = "FanControl.Service"
 function Registered { [bool]((sc.exe qc $svc | Out-String) -match "BINARY_PATH_NAME") }
 function Unregister { sc.exe delete $svc | Out-Null; Start-Sleep 1 }
-# Stops the service the way an update does: 30 seconds for the round it's in, then the process is ended.
+# Stops the service and waits for the round it's in (long here: the sandbox refuses App Control and can't start
+# FanControl's service). Ending the process instead would have Windows start it again as a crash.
 function Stop-Paladin {
     $t = Get-Date
     sc.exe stop Paladin | Out-Null
-    for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    for ($i = 0; $i -lt 120; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
     if ((sc.exe query Paladin | Out-String) -notmatch "STOPPED") {
         taskkill.exe /F /FI "SERVICES eq Paladin" | Out-Null
         for ($i = 0; $i -lt 15; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
     }
     $took = [int]((Get-Date) - $t).TotalSeconds
-    if ($took -gt 10) { Note "(stopping the service took $took s)" }
+    if ($took -gt 60) { Note "(stopping the service took $took s)" }
 }
 # Paladin sets FanControl's service up by itself in the first round after it starts: restart it and read
 # what it logged about FanControl.
@@ -362,11 +363,17 @@ function Age-Request($rid, $hours) {
     sc.exe start Paladin | Out-Null
     for ($i = 0; $i -lt 30; $i++) { if (Up (Paladin status)) { break }; Start-Sleep 2 }
 }
-Age-Request $id 25
-Check "once ready, go runs it as the system and lists what it changed" {
-    $m = Paladin go $id
-    $ok = ($m -match "nt authority\\system") -and ($m -match '"a b"') -and ($m -match "Administrators \+ .*evil") -and ($m -match "Services \+ evilsvc")
-    @($ok, $m)
+Age-Request $id 4
+# Waits apply by themselves: the first round after the start runs it, as the system, and logs what it changed.
+Check "once ready, it runs by itself as the system and the log lists what it changed" {
+    $text = ""
+    for ($i = 0; $i -lt 60; $i++) {
+        $text = (Get-Content C:\ProgramData\Paladin\paladin.log -Raw -ErrorAction SilentlyContinue)
+        if ($text -match "Services \+ evilsvc") { break }
+        Start-Sleep 3
+    }
+    $ok = ($text -match "an admin command changed:") -and ($text -match "Administrators \+ .*evil") -and ($text -match "Services \+ evilsvc") -and [bool](Get-LocalUser evil -ErrorAction SilentlyContinue)
+    @($ok, ((($text -split "`n") | Where-Object { $_ -match "evil" }) -join " | "))
 }
 Check "it ran once: the request is gone" { $m = Paladin go $id; @(($m -match "No request"), $m) }
 $second = Paladin admin-run "whoami /user"

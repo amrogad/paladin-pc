@@ -137,14 +137,14 @@ fn disallow_app(s: &mut State, name: &str) -> Result<Option<String>> {
 }
 
 /// Puts the app block in line with the lists. When Windows doesn't take it, the lists still changed, so the
-/// reply says so instead of claiming it worked, and every round tries again until it takes.
+/// reply says so instead of claiming it worked, and the rounds try again until it takes.
 fn reapply_app_locks(s: &mut State, done: String, changed: &str) -> String {
     match apply_app_locks(s) {
         Ok(()) => done,
         Err(e) => {
             crate::service::tick::log(&format!("the app block didn't take, the next round tries again: {e:#}"));
             s.browsers_off_applied = true;
-            format!("{changed}, but Windows didn't take the change yet. Paladin tries again every minute.")
+            format!("{changed}, but Windows didn't take the change yet. Paladin keeps trying by itself.")
         }
     }
 }
