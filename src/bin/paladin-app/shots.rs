@@ -20,7 +20,6 @@ const VIEWS: &[(&str, Screen, Option<usize>, Option<f32>)] = &[
     ("tour-3", Screen::Home, Some(2), None),
     ("tour-4", Screen::Home, Some(3), None),
     ("tour-5", Screen::Home, Some(4), None),
-    ("tour-6", Screen::Home, Some(5), None),
 ];
 
 impl Shots {

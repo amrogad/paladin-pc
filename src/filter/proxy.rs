@@ -29,8 +29,6 @@ pub struct Shared {
     pub off: Arc<AtomicBool>,
     /// Only the sites worth reading are decrypted; the rest pass through, checked by name.
     pub narrow: Arc<AtomicBool>,
-    /// The person's own reasons, shown on the blocked page. Kept only on this PC.
-    pub reasons: Arc<RwLock<Vec<String>>>,
     /// Fired when a new certificate was made, so the proxy restarts with it.
     pub ca_renew: Arc<tokio::sync::Notify>,
 }
@@ -43,7 +41,6 @@ impl Shared {
             filter: Arc::new(RwLock::new(Filter::new(words))),
             off: Arc::new(AtomicBool::new(false)),
             narrow: Arc::new(AtomicBool::new(false)),
-            reasons: Arc::new(RwLock::new(Vec::new())),
             ca_renew: Arc::new(tokio::sync::Notify::new()),
         }
     }
@@ -82,7 +79,7 @@ fn is_page(req: &Request<Body>) -> bool {
 }
 
 const NOTICE_PAGE: &str = include_str!("../../assets/notice.html");
-/// The urge moment: one calm action (wait five minutes, breathing), the person's reasons, support, and the
+/// The urge moment: one calm action (wait five minutes, breathing), support, and the
 /// way to fix a wrong block. No counter, no lecture.
 const BLOCKED_PAGE: &str = include_str!("../../assets/blocked.html");
 const NEXT_STEP: &str = "<p style=\"font-size:15px;line-height:24px\">If this site shouldn't be blocked, open Paladin, go to Sites and apps, and press Unblock. Sites that aren't adult open at once.</p>";
@@ -101,16 +98,9 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-fn blocked_page(reason: &str, reasons: &[String]) -> String {
-    let mine = if reasons.is_empty() {
-        String::new()
-    } else {
-        let items: String = reasons.iter().map(|r| format!("<li>{}</li>", escape(r))).collect();
-        format!("<details open><summary>My reasons</summary><div><ul>{items}</ul></div></details>")
-    };
+fn blocked_page(reason: &str) -> String {
     BLOCKED_PAGE
         .replace("{reason}", &escape(reason))
-        .replace("{reasons}", &mine)
         .replace("{next}", "Paladin keeps no record of what you visit.")
         .replace("{fonts}", &NOTICE_FONTS)
 }
@@ -121,10 +111,9 @@ impl Guard {
         if !page {
             return builder.body(Body::empty()).unwrap();
         }
-        let reasons = self.shared.reasons.read().map(|r| r.clone()).unwrap_or_default();
         builder
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .body(Body::from(blocked_page(reason, &reasons)))
+            .body(Body::from(blocked_page(reason)))
             .unwrap()
     }
 }

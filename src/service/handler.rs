@@ -375,18 +375,6 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
             remember_unblock(s, ctx.shared, &host, &msg);
             msg
         }
-        // The person's reasons for the blocked page: lines separated by "|", three at most.
-        "set-reasons" => {
-            let lines: Vec<String> = arg
-                .split('|')
-                .map(|l| l.trim().chars().filter(|c| !c.is_control()).take(140).collect::<String>())
-                .filter(|l| !l.is_empty())
-                .take(3)
-                .collect();
-            s.reasons = lines;
-            *ctx.shared.reasons.write().unwrap_or_else(|e| e.into_inner()) = s.reasons.clone();
-            if s.reasons.is_empty() { "Your reasons are cleared.".into() } else { "Saved. They show on the blocked page, and nowhere else.".into() }
-        }
         "block-word" => {
             let w = arg.to_ascii_lowercase();
             if !rules::is_keyword(&w) {
@@ -805,7 +793,6 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> St
         "dns_filter": s.settings.dns_filter,
         "dns_service": crate::filter::upstreams::service(&s.dns_service).id,
         "dns_services": crate::filter::upstreams::SERVICES.iter().map(|x| serde_json::json!({ "id": x.id, "name": x.name, "note": x.note })).collect::<Vec<_>>(),
-        "reasons": s.reasons,
         "keyword_filter": s.settings.keyword_filter,
         "block_browsers": s.settings.block_browsers,
         "listed_never": s.settings.listed_never,

@@ -229,8 +229,6 @@ pub struct State {
     /// Shared changes waiting to apply by themselves (id to what and when), so each one is announced once.
     pub watching: std::collections::BTreeMap<String, (String, i64)>,
     pub words: Vec<String>,
-    /// Up to three short lines in the person's own words, shown on the blocked page. Never leaves the PC.
-    pub reasons: Vec<String>,
     /// Sites the person unblocked; the page filter stops judging them by their name.
     pub allowed_sites: Vec<String>,
     /// From then on only the sites worth reading are decrypted (D13). A narrower filter is a loosening, so on

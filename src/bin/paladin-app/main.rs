@@ -90,8 +90,6 @@ struct App {
     found: Arc<Mutex<Found>>,
     /// A ready Remove or Pause waiting for its second "yes".
     confirming: Option<String>,
-    /// The reasons typed in the tour or Settings, until they're saved.
-    reasons: [String; 3],
     last_refresh: Instant,
     tour: Option<usize>,
     logo_small: TextureHandle,
@@ -101,7 +99,7 @@ struct App {
     shots: Option<shots::Shots>,
 }
 
-const TOUR_STEPS: usize = 6;
+const TOUR_STEPS: usize = 5;
 
 /// The tour shows once per Windows account. It's only a convenience, so a plain file is enough.
 /// Shows each thing that happened by itself (a wait that ran out) as a notification, once, even when the
@@ -187,7 +185,6 @@ impl App {
             app_query: String::new(),
             found: Arc::default(),
             confirming: None,
-            reasons: Default::default(),
             last_refresh: Instant::now(),
             tour,
             logo_small: texture(ctx, "logo60", 60, include_bytes!("../../../assets/logo60.rgba")),
@@ -703,41 +700,9 @@ impl App {
         });
     }
 
-    /// The reasons shown on the blocked page.
-    fn reasons_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
-        let saved: Vec<String> = st["reasons"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().map(String::from)).collect()).unwrap_or_default();
-        if self.reasons.iter().all(|r| r.is_empty()) && !saved.is_empty() {
-            for (i, r) in saved.iter().take(3).enumerate() {
-                self.reasons[i] = r.clone();
-            }
-        }
-        card(ui, p, |ui| {
-            title(ui, p, "Your reasons");
-            ui.add_space(4.0);
-            note(ui, p, "They show on the blocked page, and stay on this PC.", 14.0);
-            ui.add_space(12.0);
-            for i in 0..3 {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.reasons[i])
-                        .hint_text(t(if i == 0 { "A reason in your own words" } else { "Optional" }, 16.0, "", p.soft))
-                        .font(FontId::new(16.0, FontFamily::Proportional))
-                        .margin(Margin::symmetric(14, 11))
-                        .char_limit(140)
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(8.0);
-            }
-            let lines: Vec<String> = self.reasons.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
-            if lines != saved && wide(ui, p, "Save", Kind::Secondary) {
-                self.send(ctx, "set-reasons", &lines.join("|"));
-            }
-        });
-    }
-
     fn settings(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
         let wait = pc_wait(st);
         self.route_card(ui, ctx, p, st, &wait);
-        self.reasons_card(ui, ctx, p, st);
         ui.add_space(8.0);
         ui.label(t("More", 14.0, "semi", p.soft));
         ui.add_space(8.0);
@@ -825,12 +790,12 @@ impl App {
                 if unfinished {
                     ui.add_space(8.0);
                     if wide(ui, p, "Finish setup", Kind::Secondary) {
-                        self.tour = Some(2);
+                        self.tour = Some(1);
                     }
                 }
             } else if unfinished {
                 if wide(ui, p, "Finish setup", Kind::Primary) {
-                    self.tour = Some(2);
+                    self.tour = Some(1);
                 }
             } else if !passes_on {
                 if wide(ui, p, "Change the time lock", Kind::Secondary) {
@@ -1111,7 +1076,7 @@ impl App {
                 ui.add_space(10.0);
                 ui.vertical_centered(|ui| note(ui, p, &format!("The password comes out after {wait}."), 13.5));
             } else if wide(ui, p, "Finish setup", Kind::Primary) {
-                self.tour = Some(2);
+                self.tour = Some(1);
             }
         });
     }
@@ -1135,7 +1100,7 @@ impl App {
         let top = ui.cursor().top();
         ui.horizontal(|ui| {
             ui.set_height(40.0);
-            if matches!(page, 1 | 2 | 4) {
+            if matches!(page, 1 | 3) {
                 let (rect, r) = ui.allocate_exact_size(Vec2::new(80.0, 40.0), Sense::click());
                 chevron(ui, Pos2::new(rect.left() + 6.0, rect.center().y), true, p.ink);
                 ui.painter().text(Pos2::new(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, "Back", FontId::new(17.0, FontFamily::Name("semi".into())), p.ink);
@@ -1195,24 +1160,6 @@ impl App {
                 "Get started"
             }
             1 => {
-                big(ui, "Your reasons");
-                body(ui, "Up to three short lines, in your own words. They show on the blocked page, when they matter most. They stay on this PC.");
-                ui.add_space(20.0);
-                for (i, hint) in ["I want to be present with my family", "I sleep better without it", "Optional"].iter().enumerate() {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.reasons[i])
-                            .hint_text(t(*hint, 16.0, "", p.soft))
-                            .font(FontId::new(16.0, FontFamily::Proportional))
-                            .margin(Margin::symmetric(14, 13))
-                            .char_limit(140)
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.add_space(10.0);
-                }
-                note(ui, p, "You can skip this and add them later in Settings.", 14.0);
-                if self.reasons.iter().any(|r| !r.trim().is_empty()) { "Save and continue" } else { "Skip for now" }
-            }
-            2 => {
                 big(ui, if on_user { "Your account is a standard user" } else { "Your account becomes a standard user" });
                 body(ui, "That's what makes Paladin hold: an administrator could switch it off in a weak moment.");
                 ui.add_space(20.0);
@@ -1234,7 +1181,7 @@ impl App {
                 }
                 if on_user { "Continue" } else { "Make me a standard user" }
             }
-            3 => {
+            2 => {
                 big(ui, "Time lock and passes");
                 ui.add_space(20.0);
                 note(ui, p, "Tightening applies at once. Anything looser waits this long first. Start short while you settle in, and raise it any time.", 15.0);
@@ -1255,7 +1202,7 @@ impl App {
                 }
                 "Continue"
             }
-            4 => {
+            3 => {
                 // The live check: green only when Paladin's own check found every part working.
                 let problems: Vec<String> = st["problems"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default();
                 let ok = problems.is_empty() && on_user;
@@ -1327,20 +1274,13 @@ impl App {
         if wide(ui, p, label, Kind::Primary) {
             match page {
                 1 => {
-                    let lines: Vec<&str> = self.reasons.iter().map(|r| r.trim()).filter(|r| !r.is_empty()).collect();
-                    if !lines.is_empty() {
-                        self.send(ctx, "set-reasons", &lines.join("|"));
-                    }
-                    self.tour = Some(2);
-                }
-                2 => {
                     if !on_user {
                         let marker = tour_marker();
                         let _ = std::fs::create_dir_all(marker.parent().unwrap());
-                        let _ = std::fs::write(marker, "page 3");
+                        let _ = std::fs::write(marker, "page 2");
                         self.send(ctx, "lock", "");
                     }
-                    self.tour = Some(3);
+                    self.tour = Some(2);
                 }
                 n if n + 1 >= TOUR_STEPS => self.finish_tour(),
                 n => self.tour = Some(n + 1),

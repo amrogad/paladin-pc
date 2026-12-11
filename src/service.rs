@@ -425,7 +425,6 @@ pub async fn main_loop(mut stop: tokio::sync::watch::Receiver<bool>) -> Result<(
     }
     s.save()?;
     shared.set_rules(&s.words, &s.allowed_sites);
-    *shared.reasons.write().unwrap_or_else(|e| e.into_inner()) = s.reasons.clone();
     shared.narrow.store(clock::now() >= s.narrow_at, std::sync::atomic::Ordering::Relaxed);
     shared.off.store(s.protection_off(clock::now()), std::sync::atomic::Ordering::Relaxed);
     let state = Arc::new(Mutex::new(s));
