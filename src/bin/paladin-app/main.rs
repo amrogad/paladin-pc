@@ -29,14 +29,6 @@ struct Shared {
     note_shown: Option<(u64, String)>,
 }
 
-/// The app search on the Sites and apps page.
-#[derive(Default)]
-struct Found {
-    results: Vec<Value>,
-    note: String,
-    busy: bool,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Screen {
     Home,
@@ -84,8 +76,6 @@ struct App {
     note_wait: usize,
     /// A note waiting for its second "yes" to be deleted.
     note_delete: Option<u64>,
-    app_query: String,
-    found: Arc<Mutex<Found>>,
     /// A ready Remove or Pause waiting for its second "yes".
     confirming: Option<String>,
     last_refresh: Instant,
@@ -180,8 +170,6 @@ impl App {
             note_text: String::new(),
             note_wait: 2,
             note_delete: None,
-            app_query: String::new(),
-            found: Arc::default(),
             confirming: None,
             last_refresh: Instant::now(),
             tour,
@@ -403,7 +391,6 @@ impl App {
 
     fn sites(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
         self.block_card(ui, ctx, p, st);
-        self.install_card(ui, ctx, p);
     }
 
     /// Blocking an app or site, with how long unblocking it waits: the time lock, longer, or never. A longer
@@ -614,74 +601,6 @@ impl App {
             let reply = ipc::ask("note", &format!("show {id}")).unwrap_or_else(|e| e.to_string());
             shared.lock().unwrap().note_shown = Some((id, reply));
             ctx2.request_repaint();
-        });
-    }
-
-    /// Tier 1 of installing: search winget's catalog and install at once; apps that can get around the
-    /// filter wait the time lock. Installer files go through the right-click "Install with Paladin" instead.
-    fn install_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette) {
-        let (results, found_note, searching) = {
-            let f = self.found.lock().unwrap();
-            (f.results.clone(), f.note.clone(), f.busy)
-        };
-        card(ui, p, |ui| {
-            title(ui, p, "Install an app");
-            ui.add_space(4.0);
-            note(ui, p, "VPNs, proxies, browsers and remote-access apps wait the time lock.", 14.0);
-            ui.add_space(14.0);
-            let mut go = false;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.app_query)
-                        .hint_text(t("Steam, VLC, 7-Zip…", 16.0, "", p.soft))
-                        .font(FontId::new(16.0, FontFamily::Proportional))
-                        .margin(Margin::symmetric(14, 13))
-                        .desired_width((ui.available_width() - 108.0).max(120.0)),
-                );
-                go = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if button(ui, p, "Search", Kind::Primary, Vec2::new(100.0, 44.0), 12, 15.0).clicked() {
-                    go = true;
-                }
-            });
-            let q = self.app_query.trim().to_string();
-            if go && !q.is_empty() && !searching {
-                let (found, c) = (self.found.clone(), ctx.clone());
-                found.lock().unwrap().busy = true;
-                std::thread::spawn(move || {
-                    let reply = ipc::ask("search", &q).unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }).to_string());
-                    let v: Value = serde_json::from_str(&reply).unwrap_or_else(|_| serde_json::json!({ "error": reply }));
-                    let mut f = found.lock().unwrap();
-                    f.busy = false;
-                    f.results = v["results"].as_array().cloned().unwrap_or_default();
-                    f.note = v["error"].as_str().or(v["note"].as_str()).unwrap_or("").to_string();
-                    if f.results.is_empty() && f.note.is_empty() {
-                        f.note = "Nothing found. Try the app's plain name.".into();
-                    }
-                    c.request_repaint();
-                });
-            }
-            if searching {
-                ui.add_space(12.0);
-                note(ui, p, "Searching…", 14.5);
-            } else if !found_note.is_empty() {
-                ui.add_space(12.0);
-                note(ui, p, &found_note, 14.5);
-            }
-            for r in &results {
-                divider(ui, p, 10.0);
-                let id = r["id"].as_str().unwrap_or("").to_string();
-                let waits = r["waits"].as_bool() == Some(true);
-                let hint = format!("{id} · {}{}", r["version"].as_str().unwrap_or(""), if waits { " · waits the time lock" } else { "" });
-                row(ui, p, r["name"].as_str().unwrap_or(&id), Some(&hint), 100.0, |ui| {
-                    let (label, kind) = if waits { ("Ask", Kind::Secondary) } else { ("Install", Kind::Primary) };
-                    if button(ui, p, label, kind, Vec2::new(96.0, 38.0), 10, 14.5).clicked() {
-                        self.send(ctx, "install", &id);
-                    }
-                });
-            }
-            ui.add_space(14.0);
-            note(ui, p, "Got an installer file? Right-click it, then Install with Paladin.", 13.5);
         });
     }
 
@@ -1099,7 +1018,7 @@ impl App {
                 ui.add_space(20.0);
                 card(ui, p, |ui| {
                     for (head, text) in [
-                        ("What stays the same", "Your files, apps, games and settings. Installing from Paladin's app search and Windows updates keep working."),
+                        ("What stays the same", "Your files, apps, games and settings. Windows updates keep working."),
                         ("What Paladin does for you", "Admin jobs: installing apps, updates, unlocking an app. Installer files and VPN-type apps wait the time lock."),
                         ("Getting admin back", "Ask for the admin password. It comes out after the time lock, never before."),
                     ] {
