@@ -51,7 +51,6 @@ const SCREENS: [(Screen, &str); 5] =
 
 #[derive(Clone, Copy, PartialEq)]
 enum Length {
-    Pass,
     Lock,
 }
 
@@ -59,7 +58,6 @@ impl Length {
     /// The setting it changes, its two units with their size in the setting's own unit, and the label.
     fn spec(self) -> (&'static str, &'static [(&'static str, i64)], &'static str, &'static str) {
         match self {
-            Length::Pass => ("pass-minutes", &[("minutes", 1), ("hours", 60), ("days", 24 * 60)], "Pass length", "How long a pass lasts."),
             Length::Lock => ("delay-minutes", &[("instant", 0), ("minutes", 1), ("hours", 60), ("days", 24 * 60)], "Time lock", "How long looser changes wait."),
         }
     }
@@ -72,8 +70,8 @@ struct App {
     /// The icon next to the clock. Closing the window hides it there; Paladin itself keeps running either way.
     tray: Option<tray::Tray>,
     screen: Screen,
-    /// What's typed in the pass-length and time-lock boxes, with the unit picked, until it's set.
-    lengths: [(String, usize); 2],
+    /// What's typed in the time-lock box, with the unit picked, until it's set.
+    lengths: [(String, usize); 1],
     /// "Start my time lock" was pressed once and waits for the second, deliberate press.
     settle_asked: bool,
     /// The block form: app (0) or site (1), the name, and how long unblocking waits (0 = the time lock).
@@ -479,34 +477,21 @@ impl App {
                 divider(ui, p, 10.0);
                 let (kind, name, wait) = (r["kind"].as_str().unwrap_or("app"), r["name"].as_str().unwrap_or(""), r["wait"].as_str().unwrap_or(""));
                 let leaving = waiting.iter().any(|w| *w == format!("remove the rule for the {kind} {name}"));
-                let keep = r["keep"].as_bool() == Some(true);
-                let letting_go = waiting.iter().any(|w| *w == format!("passes lift the rule for the {kind} {name}"));
-                let mut hint = match (wait, leaving) {
+                let hint = match (wait, leaving) {
                     (_, true) => format!("{} · removal is waiting (see Pending)", capital(kind)),
                     ("never", _) => format!("{} · never unblocks", capital(kind)),
                     _ => format!("{} · unblocking waits {wait}", capital(kind)),
                 };
-                if keep {
-                    hint.push_str(if letting_go { " · blocked in passes until Pending ends" } else { " · blocked in passes too" });
-                }
                 row(ui, p, name, Some(&hint), 254.0, |ui| {
                     if !leaving && button(ui, p, "Remove", Kind::Secondary, Vec2::new(104.0, 38.0), 10, 14.5).clicked() {
                         self.send(ctx, "rule", &format!("{kind} {name} off"));
                     }
-                    if !leaving && !letting_go {
-                        let label = if keep { "Lift in passes" } else { "Block in passes" };
-                        if button(ui, p, label, Kind::Secondary, Vec2::new(140.0, 38.0), 10, 14.5).clicked() {
-                            self.send(ctx, "keep", &format!("{kind} {name} {}", if keep { "off" } else { "on" }));
-                        }
-                    }
                 });
             }
-            ui.add_space(8.0);
-            note(ui, p, "Passes lift these unless you press Block in passes.", 13.5);
         });
     }
 
-    /// Locked notes: a text sealed away, readable only after its own wait. Passes never open one.
+    /// Locked notes: a text sealed away, readable only after its own wait. Pausing never opens one.
     fn notes_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
         const WAITS: [(&str, i64); 5] = [("1 day", 24), ("3 days", 72), ("1 week", 168), ("2 weeks", 336), ("30 days", 720)];
         let notes = st["notes"].as_array().cloned().unwrap_or_default();
@@ -723,7 +708,6 @@ impl App {
         let paused = st["paused"].as_bool() == Some(true);
         let pass_left = st["pass_left"].as_str().unwrap_or("").to_string();
         let unfinished = st["route"] == "admin";
-        let passes_on = st["delay_minutes"].as_i64().unwrap_or(0) >= paladin::service::passes::MIN_LOCK_HOURS * 60;
         let (head, sub) = if paused {
             let more = if unfinished { " Setup isn't finished yet either." } else { "" };
             // A locked account is admin while paused, from its next sign-in; nobody is signed out for it.
@@ -737,16 +721,9 @@ impl App {
             ("Setup isn't finished".to_string(), "Your account is still an administrator. Finishing makes it a standard user.".to_string())
         } else if let Some(first) = st["problems"].as_array().and_then(|p| p.first()).and_then(|p| p.as_str()) {
             ("On, but something needs you".to_string(), first.to_string())
-        } else if !passes_on {
-            (
-                "Protection is on".to_string(),
-                format!("Passes come with a time lock of {} hours or more.", paladin::service::passes::MIN_LOCK_HOURS),
-            )
         } else {
-            (
-                "Protection is on".to_string(),
-                format!("{} of {} passes left this week", st["passes_left"], st["passes_per_week"]),
-            )
+            let wait = paladin_core::rules::lock_text(st["delay_minutes"].as_i64().unwrap_or(0));
+            ("Protection is on".to_string(), format!("Anything that loosens Paladin waits {wait}."))
         };
         card(ui, p, |ui| {
             ui.add_space(4.0);
@@ -770,19 +747,13 @@ impl App {
                 if wide(ui, p, "Finish setup", Kind::Primary) {
                     self.tour = Some(1);
                 }
-            } else if !passes_on {
-                if wide(ui, p, "Change the time lock", Kind::Secondary) {
-                    self.screen = Screen::Rules;
-                }
-            } else if wide(ui, p, &format!("Start a {}-minute pass", st["pass_minutes"]), Kind::Primary) {
-                self.send(ctx, "pass", "");
+            } else if wide(ui, p, "Change the time lock", Kind::Secondary) {
+                self.screen = Screen::Rules;
             }
         });
     }
 
     fn rules(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
-        let per_week = st["passes_per_week"].as_i64().unwrap_or(4);
-        let minutes = st["pass_minutes"].as_i64().unwrap_or(60);
         let delay = st["delay_minutes"].as_i64().unwrap_or(24 * 60);
         title(ui, p, "Rules");
         ui.add_space(12.0);
@@ -808,21 +779,13 @@ impl App {
         divider(ui, p, 14.0);
         self.dns_service(ui, ctx, p, st);
         divider(ui, p, 14.0);
-        row(ui, p, "Passes per week", None, 140.0, |ui| {
-            if let Some(n) = counter(ui, p, per_week) {
-                self.send(ctx, "set", &format!("passes-per-week {n}"));
-            }
-        });
-        divider(ui, p, 14.0);
-        self.duration(ui, ctx, p, Length::Pass, minutes);
-        divider(ui, p, 14.0);
         self.duration(ui, ctx, p, Length::Lock, delay);
         ui.add_space(14.0);
         if st["settled"].as_bool() == Some(false) {
             divider(ui, p, 14.0);
             ui.label(t("Start my time lock", 16.0, "semi", p.ink));
             ui.add_space(4.0);
-            note(ui, p, "Until you start it, everything on this PC is instant. Set your passes and time lock first. Starting it can't be undone.", 14.0);
+            note(ui, p, "Until you start it, everything on this PC is instant. Set your time lock first. Starting it can't be undone.", 14.0);
             ui.add_space(12.0);
             if !self.settle_asked {
                 if wide(ui, p, "Start my time lock", Kind::Secondary) {
@@ -1106,8 +1069,6 @@ impl App {
             ui.add_space(10.0);
             ui.label(t(text, 16.5, "", p.soft));
         };
-        let per_week = st["passes_per_week"].as_i64().unwrap_or(4);
-        let minutes = st["pass_minutes"].as_i64().unwrap_or(60);
         let delay = st["delay_minutes"].as_i64().unwrap_or(24 * 60);
         let on_user = st["route"] == "user";
 
@@ -1155,24 +1116,11 @@ impl App {
                 if on_user { "Continue" } else { "Make me a standard user" }
             }
             2 => {
-                big(ui, "Time lock and passes");
+                big(ui, "Time lock");
                 ui.add_space(20.0);
                 note(ui, p, "Tightening applies at once. Anything looser waits this long first. Start short while you settle in, and raise it any time.", 15.0);
                 ui.add_space(16.0);
                 card(ui, p, |ui| self.duration(ui, ctx, p, Length::Lock, delay));
-                if delay >= paladin::service::passes::MIN_LOCK_HOURS * 60 {
-                    card(ui, p, |ui| {
-                        row(ui, p, "Passes per week", Some("A pass lifts blocks for a short time."), 140.0, |ui| {
-                            if let Some(n) = counter(ui, p, per_week) {
-                                self.send(ctx, "set", &format!("passes-per-week {n}"));
-                            }
-                        });
-                        divider(ui, p, 14.0);
-                        self.duration(ui, ctx, p, Length::Pass, minutes);
-                    });
-                } else {
-                    note(ui, p, &format!("Passes switch everything off at once, so they come with a time lock of {} hours or more.", paladin::service::passes::MIN_LOCK_HOURS), 14.5);
-                }
                 "Continue"
             }
             3 => {
@@ -1213,7 +1161,6 @@ impl App {
                     let rows = [
                         ("Your account", if on_user { "Standard user".to_string() } else { "Administrator (setup not finished)".to_string() }),
                         ("Time lock", capital(&paladin_core::rules::lock_text(delay))),
-                        ("Passes", format!("{per_week} a week, {minutes} min each")),
                         ("Adult sites", if st["dns_filter"].as_bool() != Some(false) { "Filtered".into() } else { "Not filtered".into() }),
                     ];
                     for (i, (k, v)) in rows.iter().enumerate() {

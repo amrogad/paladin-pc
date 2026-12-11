@@ -120,7 +120,7 @@ pub(crate) fn switch(ui: &mut Ui, p: &Palette, on: bool) -> Response {
     r
 }
 
-/// A row with a title and note on the left and something (a switch, a counter) on the right.
+/// A row with a title and note on the left and something (a switch, a button) on the right.
 pub(crate) fn row(ui: &mut Ui, p: &Palette, name: &str, hint: Option<&str>, right_w: f32, right: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         let left_w = (ui.available_width() - right_w - 12.0).max(80.0);
@@ -133,20 +133,6 @@ pub(crate) fn row(ui: &mut Ui, p: &Palette, name: &str, hint: Option<&str>, righ
         });
         ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
-}
-
-pub(crate) fn counter(ui: &mut Ui, p: &Palette, value: i64) -> Option<i64> {
-    let mut out = None;
-    ui.spacing_mut().item_spacing.x = 12.0;
-    // Right-to-left layout: plus first.
-    if button(ui, p, "+", Kind::Secondary, Vec2::splat(40.0), 20, 20.0).clicked() {
-        out = Some(value + 1);
-    }
-    ui.add_sized(Vec2::new(24.0, 40.0), egui::Label::new(t(value.to_string(), 20.0, "semi", p.ink)));
-    if button(ui, p, "−", Kind::Secondary, Vec2::splat(40.0), 20, 20.0).clicked() && value > 0 {
-        out = Some(value - 1);
-    }
-    out
 }
 
 pub(crate) fn progress(ui: &mut Ui, p: &Palette, fraction: f32, height: f32) {

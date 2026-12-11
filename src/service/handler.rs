@@ -183,10 +183,11 @@ pub fn agh() -> Result<Agh> {
     Ok(Agh::new("127.0.0.1:3010", &user, &pw))
 }
 
+pub const NO_PASSES: &str = "Paladin has no passes. Pause waits the time lock, then everything is off until you resume.";
+
 pub fn help() -> &'static str {
-    "paladin status                 what's on, passes left, waiting requests
+    "paladin status                 what's on, waiting requests
 paladin doctor                 every part of Paladin, checked one by one
-paladin pass                   start a pass (everything off for a while)
 paladin block <site>           block a site now
 paladin unblock <site>         unblock a site (adult: never; VPN/proxy: waits)
 paladin allow-now <site>       work exception from an admin window: no wait, adult still never
@@ -196,7 +197,6 @@ paladin unlock-app <name>      let a locked app run again (waits)
 paladin apps                   list locked apps
 paladin rule app|site <name> <wait>  your own rule: unblocking waits 36 (hours), 7d (up to 30d) or never
 paladin rule app|site <name> off     remove a rule (waits as long as the rule, or the time lock)
-paladin keep app|site <name> on|off  block in passes too (on: now; off waits like removing the rule)
 paladin rules                  list your own rules
 paladin search <words>         find an app in winget
 paladin install <winget-id>    install an app as admin (VPN-type apps wait)
@@ -207,7 +207,7 @@ paladin fancontrol config <file>|undo  put in a FanControl configuration (the ol
 paladin upgrade <winget-id>    upgrade an app as admin
 paladin uninstall <winget-id>  uninstall an app as admin
 paladin mcp                    connect an AI assistant (Model Context Protocol, over stdin/stdout)
-paladin set <setting> <value>  change passes-per-week, pass-minutes or delay-minutes (0 is instant)
+paladin set delay-minutes <n>  change the time lock (0 is instant)
 paladin dns-service [name]     which service the DNS filter asks: quad9, cleanbrowsing, dns4eu, cloudflare, adguard (at once)
 paladin admin request          ask for the admin password (waits)
 paladin admin reveal           show it once the wait is over
@@ -286,8 +286,13 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
     } else {
         arg
     };
+    // The PC has no passes (Amro, 2026-12-05: "no passes, just a 2 hour lock").
+    let pass_setting = |a: &str| a.split_whitespace().next().and_then(passes::Setting::parse).is_some_and(|x| matches!(x, passes::Setting::PassesPerWeek | passes::Setting::PassMinutes));
+    if matches!(cmd, "pass" | "keep") || (cmd == "set" && pass_setting(arg)) {
+        return Ok(NO_PASSES.into());
+    }
     // Before settling in, this PC switches off and on by itself at once, without touching the shared rules.
-    if !ctx.state.settled && (matches!(cmd, "pause" | "pass") || (cmd == "resume" && ctx.state.pc_paused)) {
+    if !ctx.state.settled && (cmd == "pause" || (cmd == "resume" && ctx.state.pc_paused)) {
         let s = &mut *ctx.state;
         let msg = match cmd {
             "resume" => {
@@ -297,7 +302,7 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
             _ if s.pc_paused => "Already paused. Resume Paladin turns everything back on.".to_string(),
             _ => {
                 s.pc_paused = true;
-                "Paused on this PC: everything here switches off within a minute, until you press Resume Paladin. You haven't settled in, so there's no wait and no pass used.".to_string()
+                "Paused on this PC: everything here switches off within a minute, until you press Resume Paladin. You haven't started your time lock, so there's no wait.".to_string()
             }
         };
         ctx.shared.off.store(ctx.state.protection_off(now), std::sync::atomic::Ordering::Relaxed);
@@ -305,9 +310,9 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
     }
     if ctx.group.is_none()
         && SHARED_RULES_MISSING.load(std::sync::atomic::Ordering::Relaxed)
-        && matches!(cmd, "pass" | "pause")
+        && cmd == "pause"
     {
-        return Ok("Paladin couldn't open its shared rules (passes and the time lock), so nothing can loosen right now. Restarting the PC usually fixes it.".into());
+        return Ok("Paladin couldn't open its shared rules (the time lock and pause), so nothing can loosen right now. Restarting the PC usually fixes it.".into());
     }
     if let Some(g) = ctx.group {
         g.mirror(ctx.state, now);
@@ -333,14 +338,6 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
         "help" => help().to_string(),
         "note" => crate::service::notes::handle(arg, now)?,
         "notes" => crate::service::notes::handle("list", now)?,
-        "pass" if s.settings.delay_minutes < passes::MIN_LOCK_HOURS * 60 => passes::too_short(),
-        "pass" => match passes::start(s, now) {
-            Ok(msg) => {
-                ctx.shared.off.store(true, std::sync::atomic::Ordering::Relaxed);
-                msg
-            }
-            Err(msg) => msg,
-        },
         "block" => {
             let host = host_arg(arg)?;
             agh()?.set_host_rule(&host, crate::filter::agh::HostRule::Block)?;
@@ -475,9 +472,7 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
                 _ => {
                     let on = |b: bool| if b { "on" } else { "off" };
                     format!(
-                        "Settings now: passes-per-week {}, pass-minutes {}, delay-minutes {}, dns-filter {}, keyword-filter {}, block-browsers {}, listed-never {}. Use 'paladin set <setting> <value>'.",
-                        s.settings.passes_per_week,
-                        s.settings.pass_minutes,
+                        "Settings now: delay-minutes {}, dns-filter {}, keyword-filter {}, block-browsers {}, listed-never {}. Use 'paladin set <setting> <value>'.",
                         s.settings.delay_minutes,
                         on(s.settings.dns_filter),
                         on(s.settings.keyword_filter),
@@ -654,13 +649,6 @@ fn shared_request_line(r: &paladin_core::Request, now: i64) -> String {
     }
 }
 
-fn passes_left(s: &State, view: Option<&paladin_core::View>, now: i64) -> i64 {
-    match view {
-        Some(v) => v.passes_left(now),
-        None => passes::left_this_week(s, now) as i64,
-    }
-}
-
 pub fn status(s: &State, view: Option<&paladin_core::View>, now: i64) -> String {
     let mut lines = Vec::new();
     lines.push(match s.mode {
@@ -680,15 +668,6 @@ pub fn status(s: &State, view: Option<&paladin_core::View>, now: i64) -> String 
             lines.push("Protection is on, but something needs attention:".into());
             lines.extend(problems.iter().map(|p| format!("- {p}")));
         }
-    }
-    if s.settings.passes_per_week > 0 {
-        lines.push(format!(
-            "{} of {} passes left this week ({} minutes each). They reset {}.",
-            passes_left(s, view, now),
-            s.settings.passes_per_week,
-            s.settings.pass_minutes,
-            local_text(view.map(|v| v.next_week_start(now)).unwrap_or_else(|| clock::next_week_start(now)))
-        ));
     }
     if !s.settled {
         lines.push("Settling in: this PC's admin jobs, installs and unblocks run at once. 'paladin settled' starts the time lock.".into());
@@ -785,9 +764,6 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> St
         "notices": s.notices.iter().map(|n| serde_json::json!({ "id": n.id, "text": n.text })).collect::<Vec<_>>(),
         "pass_left": if s.pass_until > now { left(s.pass_until - now) } else { String::new() },
         "back_at": if s.pass_until > now { local_text(s.pass_until) } else { String::new() },
-        "passes_left": passes_left(s, view, now),
-        "passes_per_week": s.settings.passes_per_week,
-        "pass_minutes": s.settings.pass_minutes,
         "dns_filter": s.settings.dns_filter,
         "dns_service": crate::filter::upstreams::service(&s.dns_service).id,
         "dns_services": crate::filter::upstreams::SERVICES.iter().map(|x| serde_json::json!({ "id": x.id, "name": x.name, "note": x.note })).collect::<Vec<_>>(),
@@ -798,7 +774,6 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> St
         "settled": s.settled,
         "reset": local_text(view.map(|v| v.next_week_start(now)).unwrap_or_else(|| clock::next_week_start(now))),
         "problems": crate::service::tick::problems(&crate::service::tick::health(), s, now),
-        "passes_on": s.settings.delay_minutes >= passes::MIN_LOCK_HOURS * 60,
         "requests": requests,
         "rules": s.custom_rules.iter().map(|(r, h)| {
             let (kind, name) = r.split_once(':').unwrap_or(("app", r));
@@ -1387,8 +1362,10 @@ mod tests {
         assert!(handle(&mut ctx, "retire", "").contains("retire confirm"));
         assert_eq!(handle(&mut ctx, "retire", "confirm"), "");
         assert!(matches!(ctx.job.take(), Some(Job::Retire { request: None })));
-        // Pause and pass switch this PC off at once, and resume turns it back on.
-        assert!(handle(&mut ctx, "pass", "").starts_with("Paused on this PC"));
+        // There are no passes; pause switches this PC off at once, and resume turns it back on.
+        assert_eq!(handle(&mut ctx, "pass", ""), NO_PASSES);
+        assert_eq!(handle(&mut ctx, "set", "passes-per-week 4"), NO_PASSES);
+        assert!(handle(&mut ctx, "pause", "").starts_with("Paused on this PC"));
         assert!(ctx.state.protection_off(now) && !ctx.state.paused);
         assert!(handle(&mut ctx, "resume", "").starts_with("Resumed"));
         assert!(!ctx.state.protection_off(now));
@@ -1556,6 +1533,6 @@ mod tests {
         let s = State::default();
         let text = status(&s, None, 1_800_000_000);
         assert!(text.contains("Setup isn't finished"));
-        assert!(text.contains("4 of 4 passes"));
+        assert!(!text.contains("passes"));
     }
 }

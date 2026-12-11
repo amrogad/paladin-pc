@@ -30,7 +30,7 @@ pub fn tools() -> Value {
         })
     };
     json!([
-        { "name": "status", "description": "Paladin's state: whether protection is on, passes left, the time lock, and what's waiting.", "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "status", "description": "Paladin's state: whether protection is on, the time lock, and what's waiting.", "inputSchema": { "type": "object", "properties": {} } },
         one("block_site", "Block a site and everything under it. Applies at once.", "site", "A site name like example.com"),
         one("unblock_site", "Unblock a site that isn't adult. Paladin refuses adult sites and makes VPN or proxy sites wait.", "site", "A site name like example.com"),
         one("block_app", "Stop a program from running on this computer. Applies at once.", "app", "The program's file name, like game.exe"),

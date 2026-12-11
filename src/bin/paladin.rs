@@ -78,7 +78,6 @@ fn main() -> ExitCode {
         ["admin", "reveal"] => ipc::ask("admin-reveal", ""),
         ["admin", "relock"] => ipc::ask("admin-relock", ""),
         ["admin", "show"] => ipc::ask("admin-show", ""),
-        ["pass", "status"] => ipc::ask("status", ""),
         // The text is typed after, so it never sits in the command line where other programs can see it.
         ["note", "lock" | "seal", wait, title @ ..] if !title.is_empty() => match paladin_core::notes::parse_hours(wait) {
             None => Ok("A note waits 1 hour to 30 days: 36 (hours), 36h or 7d.".to_string()),

@@ -28,7 +28,7 @@ impl Group {
         let fresh = !dir.join("meta.json").exists();
         // A new group's week starts Monday 00:00 in this PC's own time zone (D19). Groups that exist keep theirs.
         let defaults = Settings {
-            passes_per_week: s.settings.passes_per_week as i64,
+            passes_per_week: 0,
             pass_minutes: s.settings.pass_minutes,
             delay_minutes: s.settings.delay_minutes,
             site_filter: s.settings.dns_filter,
@@ -39,6 +39,10 @@ impl Group {
         if fresh {
             import(s, &mut store, now)?;
             s.save()?;
+        }
+        // The PC has no passes (Amro, 2026-12-05). Fewer is stricter, so this applies at once.
+        if store.view(now).settings.passes_per_week != 0 {
+            store.change("passes-per-week", "0", now, true)?;
         }
         let store = Arc::new(Mutex::new(store));
         let changed = Arc::new(AtomicBool::new(false));
@@ -139,7 +143,6 @@ pub fn list_rules(v: &View) -> String {
 pub fn handle(g: &Group, cmd: &str, arg: &str, now: i64, settling: bool) -> Result<Option<String>> {
     let shared_key = |name: &str| paladin_core::Target::parse(name).is_some() || name.starts_with("rule:");
     Ok(match cmd {
-        "pass" => Some(g.store.lock().unwrap().start_pass(now, false)?),
         "resume" => Some(g.store.lock().unwrap().resume(now)?),
         "pause" => Some(g.store.lock().unwrap().ask_pause(now, false)?.replace("'go ", "'paladin go ")),
         "set" => {
