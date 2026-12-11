@@ -1,6 +1,8 @@
 //! Paladin's installer: one file to download and double-click. It carries paladin.exe and paladin-app.exe,
-//! asks Windows for admin rights once, installs, and opens Paladin. `paladin-setup.exe /S` installs with no
-//! window (for winget and tests). Built by `scripts/build-setup.sh`, after the two programs it carries.
+//! asks Windows for admin rights once, shows the tour (how Paladin works, the standard account, the time lock,
+//! your browser, what Paladin locks), then installs with those choices and opens Paladin. An update skips the
+//! tour. `paladin-setup.exe /S` installs with the defaults and no window (for winget and tests). Built by
+//! `scripts/build-setup.sh`, after the two programs it carries.
 #![windows_subsystem = "windows"]
 
 use std::path::Path;
@@ -123,9 +125,49 @@ fn open_app(dir: &Path) {
     let _ = std::process::Command::new("explorer.exe").arg(dir.join("paladin-app.exe")).spawn();
 }
 
+/// The time locks the tour offers, in minutes. Until the person starts the lock in Paladin, nothing waits.
+const LOCKS: [(&str, i64); 4] = [("2 hours", 120), ("1 day", 24 * 60), ("3 days", 3 * 24 * 60), ("1 week", 7 * 24 * 60)];
+const TOUR_PAGES: usize = 5;
+
+/// A browser on this PC that Paladin would lock: its name, its program, and whether it stays locked.
+struct Browser {
+    label: String,
+    path: String,
+    locked: bool,
+}
+
+/// The tour's choices, applied right after installing. Nothing is protected before then, so they apply at once.
+fn apply_choices(lock_minutes: i64, allow: &[String]) -> Vec<String> {
+    use paladin::service::ipc;
+    let mut problems = Vec::new();
+    // The service may take a moment to answer after it starts.
+    let ask = |cmd: &str, arg: &str| {
+        let mut last = String::new();
+        for _ in 0..20 {
+            match ipc::ask(cmd, arg) {
+                Ok(reply) => return Ok(reply),
+                Err(e) => last = format!("{e:#}"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        Err(last)
+    };
+    if let Err(e) = ask("set", &format!("delay-minutes {lock_minutes}")) {
+        problems.push(format!("The time lock wasn't set ({e}). Set it under Rules."));
+    }
+    for path in allow {
+        if let Err(e) = ask("allow-file", path) {
+            problems.push(format!("{path} wasn't allowed ({e}). Allow it under Settings, Show the tour."));
+        }
+    }
+    problems
+}
+
 #[derive(Default)]
 struct State {
     busy: bool,
+    /// Said after installing when a choice from the tour didn't take.
+    problems: Vec<String>,
     /// Ok(true) when an installed Paladin was updated.
     done: Option<Result<bool, String>>,
     stage: (u32, u32),
@@ -136,6 +178,119 @@ struct State {
 struct Setup {
     state: Arc<Mutex<State>>,
     logo: TextureHandle,
+    /// An installed Paladin is being updated: no tour.
+    updating: bool,
+    page: usize,
+    lock: usize,
+    /// None while the browsers on this PC are being read.
+    browsers: Arc<Mutex<Option<Vec<Browser>>>>,
+}
+
+impl Setup {
+    fn start_install(&mut self, ctx: &egui::Context) {
+        self.state.lock().unwrap().busy = true;
+        let lock_minutes = LOCKS[self.lock].1;
+        let allow: Vec<String> =
+            if self.updating { Vec::new() } else { self.browsers.lock().unwrap().iter().flatten().filter(|b| !b.locked).map(|b| b.path.clone()).collect() };
+        let (st, ctx, updating) = (self.state.clone(), ctx.clone(), self.updating);
+        std::thread::spawn(move || {
+            let r = install(Some(st.clone())).map_err(|e| format!("{e:#}"));
+            let problems = if r.is_ok() && !updating { apply_choices(lock_minutes, &allow) } else { Vec::new() };
+            let mut s = st.lock().unwrap();
+            s.busy = false;
+            s.problems = problems;
+            s.done = Some(r);
+            ctx.request_repaint();
+        });
+    }
+
+    /// One tour page; returns its main button's label.
+    fn tour_page(&mut self, ui: &mut Ui, p: &Palette) -> &'static str {
+        let head = |ui: &mut Ui, text: &str| {
+            ui.label(t(text, 24.0, "x", p.ink));
+            ui.add_space(8.0);
+        };
+        let points = |ui: &mut Ui, items: &[(&str, &str)]| {
+            card(ui, p, |ui| {
+                for (h, text) in items {
+                    ui.label(t(*h, 15.5, "semi", p.ink));
+                    ui.add_space(4.0);
+                    note(ui, p, text, 14.0);
+                    ui.add_space(10.0);
+                }
+            });
+        };
+        match self.page {
+            0 => {
+                head(ui, "Install Paladin");
+                note(ui, p, "Paladin blocks adult content on this computer. It works offline, with no account and no ads, and it never records what you visit.", 15.0);
+                ui.add_space(16.0);
+                points(ui, &[
+                    ("Tighten now, loosen later", "Blocking more applies at once. Anything that loosens Paladin waits your time lock first, so a weak moment passes before it takes effect."),
+                    ("A way out that respects you", "Pause Paladin, which waits the time lock, then uninstall it from Windows Settings like any app."),
+                ]);
+                "Get started"
+            }
+            1 => {
+                head(ui, "Your account becomes a standard user");
+                note(ui, p, "That's what makes Paladin hold: an administrator could switch it off in a weak moment. Paladin does it with one button when it opens.", 15.0);
+                ui.add_space(16.0);
+                points(ui, &[
+                    ("What stays the same", "Your files, apps, games and settings. Windows updates keep working."),
+                    ("Getting admin back", "Ask for the admin password in Paladin. It comes out after the time lock, never before."),
+                ]);
+                "Continue"
+            }
+            2 => {
+                head(ui, "Time lock");
+                note(ui, p, "Anything that loosens Paladin waits this long. It starts when you press Start my time lock in Paladin, so you can settle in first. You can raise it any time.", 15.0);
+                ui.add_space(16.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    for (i, (label, _)) in LOCKS.iter().enumerate() {
+                        let kind = if self.lock == i { Kind::Primary } else { Kind::Secondary };
+                        if button(ui, p, label, kind, Vec2::new(96.0, 44.0), 12, 15.0).clicked() {
+                            self.lock = i;
+                        }
+                    }
+                });
+                "Continue"
+            }
+            3 => {
+                head(ui, "Your browser");
+                note(ui, p, "Paladin works in Microsoft Edge. It filters every page there, and private windows stay off.", 15.0);
+                ui.add_space(16.0);
+                points(ui, &[
+                    ("Other browsers", "They can't run while Paladin is on, so the filter can't be skipped. The next step shows the ones on this PC."),
+                    ("Allowing one", "An allowed browser still goes through Paladin's site filter."),
+                ]);
+                "Continue"
+            }
+            _ => {
+                head(ui, "What Paladin locks");
+                note(ui, p, "The other browsers on this PC. Untick one you need and it stays usable. Later, allowing one waits your time lock.", 15.0);
+                ui.add_space(16.0);
+                let mut list = self.browsers.lock().unwrap();
+                match list.as_mut() {
+                    None => note(ui, p, "Looking for browsers…", 14.5),
+                    Some(found) if found.is_empty() => note(ui, p, "No other browsers on this PC.", 14.5),
+                    Some(found) => card(ui, p, |ui| {
+                        for (i, b) in found.iter_mut().enumerate() {
+                            if i > 0 {
+                                divider(ui, p, 8.0);
+                            }
+                            row(ui, p, &b.label, Some(if b.locked { "Locked" } else { "Stays usable" }), 60.0, |ui| {
+                                if switch(ui, p, b.locked).clicked() {
+                                    b.locked = !b.locked;
+                                }
+                            });
+                        }
+                    }),
+                }
+                "Install"
+            }
+        }
+    }
 }
 
 impl eframe::App for Setup {
@@ -163,9 +318,13 @@ impl eframe::App for Setup {
                     }
                 }
                 Some(Ok(false)) => {
-                    ui.label(t("Paladin is installed", 24.0, "x", p.ink));
+                    ui.label(t("Paladin is on", 24.0, "x", p.ink));
                     ui.add_space(8.0);
-                    note(ui, &p, "Protection is on. Open Paladin to finish setup: it walks you through the rest.", 15.0);
+                    note(ui, &p, "One step left: Paladin opens and makes your account a standard user. Windows signs you out a minute after, so save your work first.", 15.0);
+                    for problem in &self.state.lock().unwrap().problems {
+                        ui.add_space(8.0);
+                        note(ui, &p, problem, 14.0);
+                    }
                     ui.add_space(24.0);
                     if wide(ui, &p, "Open Paladin", Kind::Primary) {
                         open_app(&paladin::system::setup::install_dir());
@@ -181,28 +340,45 @@ impl eframe::App for Setup {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
-                None => {
-                    ui.label(t("Install Paladin", 24.0, "x", p.ink));
-                    ui.add_space(8.0);
-                    note(ui, &p, "Paladin blocks adult content on this computer. It works offline and never records what you visit. Protection turns on as soon as it's installed.", 15.0);
+                None if busy => {
+                    ui.label(t(if self.updating { "Updating Paladin" } else { "Installing Paladin" }, 24.0, "x", p.ink));
                     ui.add_space(24.0);
-                    if busy {
-                        progress(ui, &p, bar, 8.0);
-                        ui.add_space(12.0);
-                        let label = if label.is_empty() { "Getting ready" } else { label.as_str() };
-                        note(ui, &p, &format!("{label}…"), 15.0);
-                        ctx.request_repaint_after(std::time::Duration::from_millis(50));
-                    } else if wide(ui, &p, "Install", Kind::Primary) {
-                        self.state.lock().unwrap().busy = true;
-                        let (st, ctx) = (self.state.clone(), ctx.clone());
-                        std::thread::spawn(move || {
-                            let r = install(Some(st.clone())).map_err(|e| format!("{e:#}"));
-                            let mut s = st.lock().unwrap();
-                            s.busy = false;
-                            s.done = Some(r);
-                            ctx.request_repaint();
-                        });
+                    progress(ui, &p, bar, 8.0);
+                    ui.add_space(12.0);
+                    let label = if label.is_empty() { "Getting ready" } else { label.as_str() };
+                    note(ui, &p, &format!("{label}…"), 15.0);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                None if self.updating => {
+                    ui.label(t("Update Paladin", 24.0, "x", p.ink));
+                    ui.add_space(8.0);
+                    note(ui, &p, "Your settings and rules stay as they are.", 15.0);
+                    ui.add_space(24.0);
+                    if wide(ui, &p, "Update", Kind::Primary) {
+                        self.start_install(&ctx);
                     }
+                }
+                None => {
+                    ui.label(t(format!("Step {} of {TOUR_PAGES}", self.page + 1), 14.0, "", p.soft));
+                    ui.add_space(10.0);
+                    let label = self.tour_page(ui, &p);
+                    ui.add_space(20.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let w = (ui.available_width() - 10.0) / 2.0;
+                        if self.page > 0 && button(ui, &p, "Back", Kind::Secondary, Vec2::new(w, 48.0), 14, 16.0).clicked() {
+                            self.page -= 1;
+                        }
+                        let w = if self.page > 0 { w } else { ui.available_width() };
+                        let ready = self.page + 1 < TOUR_PAGES || self.browsers.lock().unwrap().is_some();
+                        if button(ui, &p, label, if ready { Kind::Primary } else { Kind::Secondary }, Vec2::new(w, 48.0), 14, 16.0).clicked() && ready {
+                            if self.page + 1 < TOUR_PAGES {
+                                self.page += 1;
+                            } else {
+                                self.start_install(&ctx);
+                            }
+                        }
+                    });
                 }
             }
         });
@@ -225,7 +401,7 @@ fn main() -> std::process::ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Paladin setup")
-            .with_inner_size([480.0, 400.0])
+            .with_inner_size([520.0, 640.0])
             .with_resizable(false)
             .with_icon(egui::IconData { rgba: include_bytes!("../../../assets/icon64.rgba").to_vec(), width: 64, height: 64 }),
         ..Default::default()
@@ -235,9 +411,26 @@ fn main() -> std::process::ExitCode {
         options,
         Box::new(|cc| {
             style(&cc.egui_ctx);
+            let browsers: Arc<Mutex<Option<Vec<Browser>>>> = Arc::default();
+            let (found, ctx) = (browsers.clone(), cc.egui_ctx.clone());
+            std::thread::spawn(move || {
+                let list = paladin::system::browsers_on_pc()
+                    .into_iter()
+                    .filter_map(|(label, exe)| {
+                        let names = paladin::system::installer::app_names(&exe).unwrap_or_default();
+                        paladin::service::handler::blocked_by_default(&names).then(|| Browser { label, path: exe.display().to_string(), locked: true })
+                    })
+                    .collect();
+                *found.lock().unwrap() = Some(list);
+                ctx.request_repaint();
+            });
             Ok(Box::new(Setup {
                 state: Arc::new(Mutex::new(State::default())),
                 logo: texture(&cc.egui_ctx, "logo112", 112, include_bytes!("../../../assets/logo112.rgba")),
+                updating: paladin::system::setup::install_dir().join("paladin.exe").exists(),
+                page: 0,
+                lock: 0,
+                browsers,
             }))
         }),
     );
