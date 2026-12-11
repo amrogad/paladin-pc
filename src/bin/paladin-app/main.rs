@@ -1138,9 +1138,10 @@ impl App {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|a| a == "--install") {
+    // The right-click "Paladin" menu: "Run as admin" (--install, its name before) and "Allow this app".
+    if let Some(i) = args.iter().position(|a| a == "--install" || a == "--allow") {
         let path = args.get(i + 1).cloned().unwrap_or_default();
-        return install_window(path);
+        return install_window(path, args[i] == "--allow");
     }
     if args.iter().any(|a| a == "--remove") {
         remove_from_windows();

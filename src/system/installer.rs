@@ -1,4 +1,4 @@
-//! Installing a file that isn't in winget ("Install this file?").
+//! "Run as admin" from the right-click "Paladin" menu: one run of a file, after the time lock.
 //!
 //! Nothing runs at once: Paladin keeps an exact copy of the file where only the system can change it, and
 //! the request waits the time lock like the admin password would. When it's ready, that exact copy (checked

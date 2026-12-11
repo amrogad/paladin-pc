@@ -155,7 +155,7 @@ pub enum Job {
     AllowFile { path: String },
     /// `request` is the waited-out request behind it, put back if winget fails so the wait isn't lost.
     Winget { verb: &'static str, id: String, request: Option<crate::service::state::Request> },
-    /// An installer file the person picked in the "Install this file?" window: copied and hashed, then it waits.
+    /// A file the person picked with "Run as admin" on its right-click menu: copied and hashed, then it waits.
     Hold { path: String },
     /// A file request whose wait is over: runs Paladin's kept copy, put back if it fails.
     RunFile { request: crate::service::state::Request },

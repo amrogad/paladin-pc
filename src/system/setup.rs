@@ -162,7 +162,6 @@ fn finish_install(dir: &Path, target: &Path, me: &Path) -> Result<String> {
         "reg.exe",
         &["add", r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "Paladin", "/d", &format!("\"{}\" --background", dir.join("paladin-app.exe").display()), "/f"],
     );
-    // Right-click an installer: "Install with Paladin" opens the "Install this file?" window.
     let app = dir.join("paladin-app.exe").display().to_string();
     // Apps & features lists Paladin; uninstalling there works while Paladin is paused, like Remove in the app.
     let uninstall = r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Paladin";
@@ -178,11 +177,21 @@ fn finish_install(dir: &Path, target: &Path, me: &Path) -> Result<String> {
     ] {
         let _ = run("reg.exe", &["add", uninstall, "/v", name, "/t", kind, "/d", &value, "/f"]);
     }
-    for ext in [".exe", ".msi"] {
-        let key = format!(r"HKLM\Software\Classes\SystemFileAssociations\{ext}\shell\PaladinInstall");
-        let _ = run("reg.exe", &["add", &key, "/ve", "/d", "Install with Paladin", "/f"]);
+    // Right-click a program: a "Paladin" menu with "Allow this app" and "Run as admin"; an .msi gets "Run as
+    // admin" only. Both wait the time lock. Set for every user, so a standard account can't change it.
+    for (ext, items) in [(".exe", &[("1allow", "Allow this app", "--allow"), ("2admin", "Run as admin", "--install")][..]), (".msi", &[("2admin", "Run as admin", "--install")][..])] {
+        let base = format!(r"HKLM\Software\Classes\SystemFileAssociations\{ext}\shell");
+        let _ = run("reg.exe", &["delete", &format!(r"{base}\PaladinInstall"), "/f"]);
+        let key = format!(r"{base}\Paladin");
+        let _ = run("reg.exe", &["delete", &key, "/f"]);
+        let _ = run("reg.exe", &["add", &key, "/v", "MUIVerb", "/d", "Paladin", "/f"]);
+        let _ = run("reg.exe", &["add", &key, "/v", "SubCommands", "/d", "", "/f"]);
         let _ = run("reg.exe", &["add", &key, "/v", "Icon", "/d", &app, "/f"]);
-        let _ = run("reg.exe", &["add", &format!(r"{key}\command"), "/ve", "/d", &format!("\"{app}\" --install \"%1\""), "/f"]);
+        for (id, label, flag) in items {
+            let item = format!(r"{key}\shell\{id}");
+            let _ = run("reg.exe", &["add", &item, "/v", "MUIVerb", "/d", label, "/f"]);
+            let _ = run("reg.exe", &["add", &format!(r"{item}\command"), "/ve", "/d", &format!("\"{app}\" {flag} \"%1\""), "/f"]);
+        }
     }
     step(4, "Locking Paladin's folder");
     let data = home();
@@ -439,9 +448,14 @@ pub fn retire(s: &mut State) -> Result<String> {
         run("reg.exe", &["delete", r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Paladin", "/f"]).map(|_| ()),
     );
     try_step(
-        "Install with Paladin menu",
-        [".exe", ".msi"].iter().try_for_each(|ext| {
-            run("reg.exe", &["delete", &format!(r"HKLM\Software\Classes\SystemFileAssociations\{ext}\shell\PaladinInstall"), "/f"]).map(|_| ())
+        "Paladin right-click menu",
+        [".exe", ".msi"].iter().flat_map(|ext| ["PaladinInstall", "Paladin"].map(|k| (ext, k))).try_for_each(|(ext, k)| {
+            let key = format!(r"HKLM\Software\Classes\SystemFileAssociations\{ext}\shell\{k}");
+            // Already gone is fine: only a key that's there and won't go is a failure.
+            if run("reg.exe", &["query", &key])?.0 != 0 {
+                return Ok(());
+            }
+            run("reg.exe", &["delete", &key, "/f"]).map(|_| ())
         }),
     );
     try_step(
