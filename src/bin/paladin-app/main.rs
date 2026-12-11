@@ -704,8 +704,6 @@ impl App {
             });
         }
         divider(ui, p, 14.0);
-        self.dns_service(ui, ctx, p, st);
-        divider(ui, p, 14.0);
         self.duration(ui, ctx, p, Length::Lock, delay);
         ui.add_space(14.0);
         if st["settled"].as_bool() == Some(false) {
@@ -732,29 +730,6 @@ impl App {
             }
         } else {
             note(ui, p, &format!("Stricter changes apply right away. Looser ones wait {}.", delay_text(delay)), 13.5);
-        }
-    }
-
-    /// Which service the DNS filter asks about what Paladin's own lists let through. Moving between them applies
-    /// at once, so one that stops working or blocks too much can be swapped right away.
-    fn dns_service(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
-        let Some(services) = st["dns_services"].as_array() else { return };
-        let current = st["dns_service"].as_str().unwrap_or("quad9");
-        let picked = services.iter().find(|v| v["id"] == current);
-        let shown = picked.and_then(|v| v["name"].as_str()).unwrap_or("");
-        let hint = picked.and_then(|v| v["note"].as_str()).unwrap_or("");
-        let mut choice = None;
-        row(ui, p, "DNS service", Some(hint), 220.0, |ui| {
-            combo(ui, p, "dns-service", shown, 200.0, |ui| {
-                for v in services {
-                    if ui.selectable_label(v["id"] == current, t(v["name"].as_str().unwrap_or(""), 16.0, "", p.ink)).clicked() {
-                        choice = v["id"].as_str();
-                    }
-                }
-            });
-        });
-        if let Some(id) = choice.filter(|id| *id != current) {
-            self.send(ctx, "dns-service", id);
         }
     }
 

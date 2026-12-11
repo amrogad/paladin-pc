@@ -40,7 +40,7 @@ pub fn provision(s: &mut State) -> Result<()> {
     }
     ensure_adguard().context("setting up the DNS filter")?;
     ensure_dns_rules().context("adding the DNS firewall rules")?;
-    ensure_doh_rules(&s.dns_service).context("blocking DNS over HTTPS by address")?;
+    ensure_doh_rules().context("blocking DNS over HTTPS by address")?;
     if s.settings.block_browsers && !system::app_control_on() && !home_has_app_control() {
         handler::apply_app_locks(s).context("turning on the browser block")?;
     }
@@ -52,10 +52,10 @@ pub fn provision(s: &mut State) -> Result<()> {
 
 /// The parts first-start setup made, checked again later: the DNS filter is installed and its firewall
 /// rules exist. A missing part is put back.
-pub fn ensure_parts(service: &str) -> Result<()> {
+pub fn ensure_parts() -> Result<()> {
     ensure_adguard().context("checking the DNS filter")?;
     ensure_dns_rules().context("checking the DNS firewall rules")?;
-    ensure_doh_rules(service).context("checking the DNS over HTTPS block")?;
+    ensure_doh_rules().context("checking the DNS over HTTPS block")?;
     Ok(())
 }
 
@@ -151,8 +151,8 @@ fn configure_adguard(agh: &Agh) -> Result<()> {
         "POST",
         "/control/dns_config",
         Some(&json!({
-            "upstream_dns": upstreams::upstreams(""),
-            "fallback_dns": upstreams::upstreams(""),
+            "upstream_dns": upstreams::upstreams(),
+            "fallback_dns": upstreams::upstreams(),
             "bootstrap_dns": upstreams::BOOTSTRAP,
             "upstream_mode": "parallel",
             "cache_optimistic": true,
@@ -187,9 +187,9 @@ pub fn remove_sync_rules() -> Result<()> {
     Ok(())
 }
 
-/// Points the DNS filter at the chosen service, and checks it took.
-pub fn use_service(agh: &Agh, id: &str) -> Result<()> {
-    let config = upstreams::config(id);
+/// Points the DNS filter at Quad9, and checks it took. A service picked in an older build goes back to Quad9.
+fn use_quad9(agh: &Agh) -> Result<()> {
+    let config = upstreams::config();
     agh.call("POST", "/control/dns_config", Some(&config))?;
     if agh.call("GET", "/control/dns_info", None)?["upstream_dns"] != config["upstream_dns"] {
         bail!("the DNS filter kept its old upstreams");
@@ -200,12 +200,12 @@ pub fn use_service(agh: &Agh, id: &str) -> Result<()> {
 
 /// Blocks HTTPS to the public resolvers. The filter's own upstreams move off them first (an install from
 /// before this used 9.9.9.9 and 1.1.1.1), so the block never cuts the filter off from the internet.
-fn ensure_doh_rules(service: &str) -> Result<()> {
+fn ensure_doh_rules() -> Result<()> {
     let agh = handler::agh()?;
     let info = agh.call("GET", "/control/dns_info", None)?;
-    if info["upstream_dns"] != json!(upstreams::upstreams(service)) {
-        use_service(&agh, service).context("the DNS over HTTPS block stays off")?;
-        log(&format!("DNS filter set to ask {}", upstreams::service(service).name));
+    if info["upstream_dns"] != json!(upstreams::upstreams()) {
+        use_quad9(&agh).context("the DNS over HTTPS block stays off")?;
+        log("DNS filter set to ask Quad9");
     }
     let remote = DOH_ADDRESSES.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(",");
     ps(&format!(

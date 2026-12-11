@@ -309,7 +309,6 @@ paladin upgrade <winget-id>    upgrade an app as admin
 paladin uninstall <winget-id>  uninstall an app as admin
 paladin mcp                    connect an AI assistant (Model Context Protocol, over stdin/stdout)
 paladin set delay-minutes <n>  change the time lock (0 is instant)
-paladin dns-service [name]     which service the DNS filter asks: quad9, cleanbrowsing, dns4eu, cloudflare, adguard (at once)
 paladin admin request          ask for the admin password (waits)
 paladin admin reveal           show it once the wait is over
 paladin admin show             show it again while it's out
@@ -537,27 +536,6 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
             }
             let wait = s.delay();
             waiting(s.request(Kind::Command, arg, wait, now), now)
-        }
-        // Moving between the services the DNS filter asks applies at once: Paladin's own lists block adult
-        // sites whichever is picked. A service that doesn't answer from this PC is refused.
-        "dns-service" => {
-            use crate::filter::upstreams;
-            let id = arg.trim().to_ascii_lowercase();
-            if !upstreams::SERVICES.iter().any(|x| x.id == id) {
-                let list: Vec<String> = upstreams::SERVICES.iter().map(|x| format!("{} ({})", x.id, x.name)).collect();
-                return Ok(format!(
-                    "The DNS filter asks {} now. Pick one with 'paladin dns-service <name>': {}.",
-                    upstreams::service(&s.dns_service).name,
-                    list.join(", ")
-                ));
-            }
-            if std::env::var_os("PALADIN_DRY").is_none() {
-                let agh = agh()?;
-                upstreams::check(&agh, &id)?;
-                crate::system::provision::use_service(&agh, &id)?;
-            }
-            s.dns_service = id;
-            format!("The DNS filter asks {} now. Paladin's own lists keep blocking adult sites either way.", upstreams::service(&s.dns_service).name)
         }
         "fancontrol-config" => match arg {
             "undo" => crate::system::fan::undo_config()?,
@@ -885,8 +863,6 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> St
         "pass_left": if s.pass_until > now { left(s.pass_until - now) } else { String::new() },
         "back_at": if s.pass_until > now { local_text(s.pass_until) } else { String::new() },
         "dns_filter": s.settings.dns_filter,
-        "dns_service": crate::filter::upstreams::service(&s.dns_service).id,
-        "dns_services": crate::filter::upstreams::SERVICES.iter().map(|x| serde_json::json!({ "id": x.id, "name": x.name, "note": x.note })).collect::<Vec<_>>(),
         "keyword_filter": s.settings.keyword_filter,
         "block_browsers": s.settings.block_browsers,
         "allowed": s.allowed_sites.iter().map(|h| serde_json::json!({ "kind": "site", "name": h }))
