@@ -104,7 +104,11 @@ pub fn write_back(before: &State, work: &State, s: &mut State) {
     let allowed_meanwhile: Vec<&String> = before.off_ifeo.iter().filter(|n| !s.off_ifeo.contains(n)).collect();
     s.off_ifeo = work.off_ifeo.iter().filter(|n| !allowed_meanwhile.contains(n)).cloned().collect();
     s.history_cleared |= work.history_cleared;
-    s.browsers_off_applied = work.browsers_off_applied;
+    // A command can ask for the full app block again during the round (Windows didn't take its change).
+    if work.browsers_off_applied != before.browsers_off_applied {
+        s.browsers_off_applied = work.browsers_off_applied;
+    }
+    s.vm_locked = work.vm_locked;
     s.provisioned |= work.provisioned;
     s.pause_admin = work.pause_admin;
     if work.reveal_until != before.reveal_until && s.reveal_until == before.reveal_until {

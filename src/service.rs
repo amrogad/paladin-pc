@@ -129,9 +129,14 @@ fn do_tick(state: &Mutex<State>, shared: &Shared, group: Option<&crate::service:
     };
     if !dry() {
         let mut work = before.clone();
-        *lock(&ROUND_STARTED) = Some(Instant::now());
+        let started = Instant::now();
+        *lock(&ROUND_STARTED) = Some(started);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tick::tick(&mut work, shared, now)));
         *lock(&ROUND_STARTED) = None;
+        // A stop waits for the round, so a slow one shows here.
+        if started.elapsed() > Duration::from_secs(30) {
+            log(&format!("a round of checks took {}s", started.elapsed().as_secs()));
+        }
         if r.is_err() {
             log("a check crashed; the next round tries again");
         } else {
@@ -410,9 +415,12 @@ pub async fn main_loop(mut stop: tokio::sync::watch::Receiver<bool>) -> Result<(
         }
     };
     if !dry() {
-        if let Err(e) = crate::system::provision::remove_sync_rules() {
-            log(&format!("taking out the old sync firewall rules failed: {e:#}"));
-        }
+        // Off the way to the pipe: PowerShell's firewall commands take seconds.
+        std::thread::spawn(|| {
+            if let Err(e) = crate::system::provision::remove_sync_rules() {
+                log(&format!("taking out the old sync firewall rules failed: {e:#}"));
+            }
+        });
     }
     if let Some(g) = &group {
         g.mirror(&mut s, clock::now());
@@ -528,6 +536,22 @@ mod tests {
         assert_eq!(s.requests.iter().map(|r| r.kind).collect::<Vec<_>>(), vec![Kind::Retire, Kind::Setting]);
         assert_eq!(s.notices.len(), 1);
         assert_eq!(s.notices[0].text, "3 passes a week now");
+    }
+
+    #[test]
+    fn a_round_keeps_its_own_fields_and_what_a_command_asked_meanwhile() {
+        let before = State::default();
+        let mut work = before.clone();
+        work.vm_locked = true;
+        let mut s = before.clone();
+        s.browsers_off_applied = true;
+        tick::write_back(&before, &work, &mut s);
+        assert!(s.vm_locked);
+        assert!(s.browsers_off_applied);
+        work.browsers_off_applied = true;
+        let mut s = before.clone();
+        tick::write_back(&before, &work, &mut s);
+        assert!(s.browsers_off_applied);
     }
 
     #[test]

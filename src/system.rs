@@ -619,7 +619,8 @@ if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {{
             WSL_RULES.map(quote).join(",")
         )
     };
-    Ok(ps(&script)?.contains("changed") || changed)
+    // A rule or command not found still marks the script failed, which PowerShell turns into exit code 1.
+    Ok(ps(&format!("{script}\nexit 0"))?.contains("changed") || changed)
 }
 
 // ---------- App Control (browser block by file and product name) ----------

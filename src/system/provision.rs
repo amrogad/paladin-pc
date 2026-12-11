@@ -42,7 +42,11 @@ pub fn provision(s: &mut State) -> Result<()> {
     ensure_dns_rules().context("adding the DNS firewall rules")?;
     ensure_doh_rules().context("blocking DNS over HTTPS by address")?;
     if s.settings.block_browsers && !system::app_control_on() && !home_has_app_control() {
-        handler::apply_app_locks(s).context("turning on the browser block")?;
+        if let Err(e) = handler::apply_app_locks(s) {
+            // Every round tries again, so a refused policy doesn't hold up the rest of the setup.
+            log(&format!("turning on the browser block failed, the next round tries again: {e:#}"));
+            s.browsers_off_applied = true;
+        }
     }
     s.provisioned = true;
     s.save()?;
@@ -183,7 +187,8 @@ fn configure_adguard(agh: &Agh) -> Result<()> {
 
 /// A PC doesn't pair any more, so the inbound rules older versions opened for Wi-Fi sync come out.
 pub fn remove_sync_rules() -> Result<()> {
-    ps("Get-NetFirewallRule -Name 'paladin-sync-udp','paladin-sync-tcp' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")?;
+    // A rule not found still marks the command failed, which PowerShell turns into exit code 1.
+    ps("$r = Get-NetFirewallRule -Name 'paladin-sync-udp','paladin-sync-tcp' -ErrorAction SilentlyContinue\nif ($r) { $r | Remove-NetFirewallRule }\nexit 0")?;
     Ok(())
 }
 

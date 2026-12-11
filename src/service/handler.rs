@@ -130,9 +130,23 @@ fn disallow_app(s: &mut State, name: &str) -> Result<Option<String>> {
         for n in gone.iter().filter(|n| system::BROWSERS.contains(&n.to_ascii_lowercase().as_str())) {
             system::ifeo_block(&n.to_ascii_lowercase())?;
         }
-        apply_app_locks(s)?;
+        let done = format!("{} is blocked again.", gone.join(", "));
+        return Ok(Some(reapply_app_locks(s, done, &format!("Off the allow list: {}", gone.join(", ")))));
     }
     Ok(Some(format!("{} is blocked again.", gone.join(", "))))
+}
+
+/// Puts the app block in line with the lists. When Windows doesn't take it, the lists still changed, so the
+/// reply says so instead of claiming it worked, and every round tries again until it takes.
+fn reapply_app_locks(s: &mut State, done: String, changed: &str) -> String {
+    match apply_app_locks(s) {
+        Ok(()) => done,
+        Err(e) => {
+            crate::service::tick::log(&format!("the app block didn't take, the next round tries again: {e:#}"));
+            s.browsers_off_applied = true;
+            format!("{changed}, but Windows didn't take the change yet. Paladin tries again every minute.")
+        }
+    }
 }
 
 /// Set when the shared rules (passes, time lock, pause) couldn't be opened at start.
@@ -1332,13 +1346,16 @@ fn run_matured(ctx: &mut Ctx, r: &crate::service::state::Request) -> Result<Stri
                     system::ifeo_unblock(&name.to_ascii_lowercase())?;
                 }
             }
+            let done = format!("{} can run now.", names.join(", "));
             if !s.settings.block_browsers {
                 // Browsers are allowed anyway: the next round puts in the person's own locks only.
                 s.browsers_off_applied = false;
+                done
             } else if live() && !s.protection_off(now) {
-                apply_app_locks(s)?;
+                reapply_app_locks(s, done, &format!("Allowed: {}", names.join(", ")))
+            } else {
+                done
             }
-            format!("{} can run now.", names.join(", "))
         }
         Kind::Pause => {
             s.paused = true;

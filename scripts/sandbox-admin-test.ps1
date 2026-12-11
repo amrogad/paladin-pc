@@ -58,13 +58,24 @@ function Up($s) { $s -and ($s -notmatch "isn't running|won't take commands|didn'
 $svc = "FanControl.Service"
 function Registered { [bool]((sc.exe qc $svc | Out-String) -match "BINARY_PATH_NAME") }
 function Unregister { sc.exe delete $svc | Out-Null; Start-Sleep 1 }
+# Stops the service the way an update does: 30 seconds for the round it's in, then the process is ended.
+function Stop-Paladin {
+    $t = Get-Date
+    sc.exe stop Paladin | Out-Null
+    for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    if ((sc.exe query Paladin | Out-String) -notmatch "STOPPED") {
+        taskkill.exe /F /FI "SERVICES eq Paladin" | Out-Null
+        for ($i = 0; $i -lt 15; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    }
+    $took = [int]((Get-Date) - $t).TotalSeconds
+    if ($took -gt 10) { Note "(stopping the service took $took s)" }
+}
 # Paladin sets FanControl's service up by itself in the first round after it starts: restart it and read
 # what it logged about FanControl.
 function FanSetup {
     $plog = "C:\ProgramData\Paladin\paladin.log"
     $before = @(Get-Content $plog -ErrorAction SilentlyContinue).Count
-    sc.exe stop Paladin | Out-Null
-    for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    Stop-Paladin
     sc.exe start Paladin | Out-Null
     for ($i = 0; $i -lt 40; $i++) {
         $new = @(Get-Content $plog -ErrorAction SilentlyContinue | Select-Object -Skip $before | Where-Object { $_ -match "FanControl" })
@@ -140,7 +151,8 @@ Check "before settling in, allowing a browser is at once, and taking it back too
     $a = AsTester "allow firefox"
     $j = Paladin status-json | ConvertFrom-Json
     $b = AsTester "disallow firefox"
-    @((($a -match "can run now") -and (@($j.allowed | Where-Object { $_.name -eq "firefox.exe" }).Count -eq 1) -and ($b -match "blocked again")), "$a / $b")
+    # The sandbox can't take an App Control policy, so the reply may say Windows didn't take it yet.
+    @((($a -match "can run now|^Allowed: ") -and (@($j.allowed | Where-Object { $_.name -eq "firefox.exe" }).Count -eq 1) -and ($b -match "blocked again|^Off the allow list: ")), "$a / $b")
 }
 Check "while on, Windows Sandbox gets no internet and WSL can't switch its firewall off" {
     for ($i = 0; $i -lt 90; $i++) {
@@ -244,8 +256,7 @@ Check "a service made earlier with open permissions is made again, locked down" 
 Check "the service is switched off when its folder stops being safe" {
     if (-not (Registered)) { FanSetup | Out-Null }
     icacls $fc /grant "*S-1-5-32-545:(OI)(CI)M" | Out-Null
-    sc.exe stop Paladin | Out-Null
-    for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    Stop-Paladin
     sc.exe start Paladin | Out-Null
     $off = $false
     for ($i = 0; $i -lt 60; $i++) { if ((sc.exe qc $svc | Out-String) -match "DISABLED") { $off = $true; break }; Start-Sleep 3 }
@@ -339,8 +350,7 @@ Check "nothing ran yet" { @((-not (Get-LocalUser evil -ErrorAction SilentlyConti
 
 # Moves a request's start back, with the service stopped so it can't save over the change.
 function Age-Request($rid, $hours) {
-    sc.exe stop Paladin | Out-Null
-    for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    Stop-Paladin
     Get-Process paladin -ErrorAction SilentlyContinue | Stop-Process -Force
     $p = "C:\ProgramData\Paladin\state.json"
     $created = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [int64]($hours * 3600)
@@ -401,8 +411,7 @@ Check "Paladin's folder by its short name or a look-alike letter is still Paladi
 $exitTask = "Paladin safe exit"
 function TesterIsAdmin { [bool](Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object { $_.Name -like "*\tester" }) }
 function Restart-Paladin {
-    sc.exe stop Paladin | Out-Null
-    for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+    Stop-Paladin
     sc.exe start Paladin | Out-Null
     for ($i = 0; $i -lt 30; $i++) { if (Up (Paladin status)) { break }; Start-Sleep 2 }
 }
@@ -448,8 +457,7 @@ Check "a changed task is put back as Paladin made it" {
     @($fixed, "$($a.Execute) $($a.Arguments)")
 }
 function Run-Exit { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\Paladin\exit.ps1 2>&1 | Out-String }
-sc.exe stop Paladin | Out-Null
-for ($i = 0; $i -lt 30; $i++) { if ((sc.exe query Paladin | Out-String) -match "STOPPED") { break }; Start-Sleep 1 }
+Stop-Paladin
 $sid = (Get-LocalUser tester).SID.Value
 Check "a changed clock alone doesn't open it: hours of the PC being on are needed" {
     # As if the clock had been moved far ahead: the whole lock 'passed', but the PC wasn't on for the hours.
@@ -473,5 +481,5 @@ Check "Paladin works again: admin is taken away, the lock is back, and it says w
 }
 
 Note "requests:`n$(Paladin requests)"
-Note "log:`n$(Get-Content C:\ProgramData\Paladin\paladin.log -Tail 25 -ErrorAction SilentlyContinue | Out-String)"
+Note "log:`n$(Get-Content C:\ProgramData\Paladin\paladin.log -ErrorAction SilentlyContinue | Out-String)"
 Note "done $(Get-Date -Format s)"

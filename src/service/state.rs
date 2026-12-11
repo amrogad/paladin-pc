@@ -259,7 +259,8 @@ pub struct State {
     pub provisioned: bool,
     /// AdGuard's stored query log and statistics were cleared, and Paladin's own log from before 16 Nov deleted unread.
     pub history_cleared: bool,
-    /// App Control was rebuilt with only the person's own app locks while the browser block is off.
+    /// App Control on the PC isn't the full policy: it was rebuilt with only the person's own app locks while
+    /// the browser block is off, or Windows didn't take a change yet. With the block on, rounds put the full one on.
     pub browsers_off_applied: bool,
     /// Windows Sandbox's internet and WSL's way around the filter are closed (`system::vm_lock`).
     pub vm_locked: bool,
