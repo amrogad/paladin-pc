@@ -300,8 +300,8 @@ paladin apps                   list locked apps
 paladin rule app|site <name> off     remove one of your rules (waits the time lock)
 paladin rules                  list your own rules
 paladin search <words>         find an app in winget
-paladin install <winget-id>    install an app as admin (VPN-type apps wait)
-paladin install-file <path>    ask to install an installer file (waits, then runs that exact file)
+paladin install <winget-id>    install an app as admin (waits the time lock)
+paladin install-file <path>    run a file as admin once (waits the time lock, then runs that exact copy)
 paladin admin-run <command>    run one admin command hidden, after the time lock, and say what it changed
 paladin settled                start the waits: until then this PC's requests run at once (can't be undone)
 paladin fancontrol config <file>|undo  put in a FanControl configuration (the old one is kept), or go back
@@ -965,14 +965,18 @@ fn check_then_run(verb: &'static str, id: &str, state: &std::sync::Mutex<State>,
     if code != 0 {
         return Ok(format!("winget can't find the package id {id}. Try 'winget search' first."));
     }
-    if rules::is_bypass_package(&package_words(id, &text)) {
+    // Every new install waits: an installer runs as admin, and admin can switch Paladin off. Upgrading what's
+    // already on the PC stays instant, unless it's a VPN-type app.
+    let bypass = rules::is_bypass_package(&package_words(id, &text));
+    if verb == "install" || bypass {
         let kind = if verb == "install" { Kind::Install } else { Kind::Upgrade };
         let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
         let delay = s.delay();
         if delay > 0 {
             let msg = waiting(s.request(kind, id, delay, now), now);
             s.save()?;
-            return Ok(format!("{id} can get around the filter (VPN, proxy, DNS or VM type). {msg}"));
+            let why = if bypass { "can get around the filter (VPN, proxy, DNS or VM type)" } else { "installs as admin, so it waits the time lock" };
+            return Ok(format!("{id} {why}. {msg}"));
         }
     }
     winget_job(verb, id)
