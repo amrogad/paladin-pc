@@ -109,7 +109,7 @@ fn do_tick(state: &Mutex<State>, shared: &Shared, group: Option<&crate::service:
         if let Some(g) = group {
             g.mirror(&mut s, now);
         }
-        // Rules made on a paired device take effect here; during a pass or pause they wait until it ends.
+        // Rules made in the shared rules take effect here; during a pause they wait until it ends.
         if !dry() && !s.protection_off(now) {
             match handler::apply_custom_rules(&mut s) {
                 Ok(true) => {
@@ -140,9 +140,6 @@ fn do_tick(state: &Mutex<State>, shared: &Shared, group: Option<&crate::service:
         }
         let mut s = lock(state);
         tick::write_back(&before, &work, &mut s);
-    }
-    if let Some(g) = group {
-        tick::note_newer_peer(g.engine.newer_peer.load(std::sync::atomic::Ordering::Relaxed));
     }
     let mut s = lock(state);
     s.trusted_floor = s.trusted_floor.max(clock::now());
@@ -414,8 +411,8 @@ pub async fn main_loop(mut stop: tokio::sync::watch::Receiver<bool>) -> Result<(
         }
     };
     if !dry() {
-        if let Err(e) = crate::system::provision::ensure_sync_rules() {
-            log(&format!("sync firewall rules failed: {e:#}"));
+        if let Err(e) = crate::system::provision::remove_sync_rules() {
+            log(&format!("taking out the old sync firewall rules failed: {e:#}"));
         }
     }
     if let Some(g) = &group {

@@ -738,30 +738,6 @@ impl App {
         let wait = pc_wait(st);
         self.route_card(ui, ctx, p, st, &wait);
         self.reasons_card(ui, ctx, p, st);
-        card(ui, p, |ui| {
-            title(ui, p, "Other devices");
-            ui.add_space(4.0);
-            note(ui, p, "Paired devices share passes, the time lock and the filter over your Wi-Fi.", 14.0);
-            let devices = st["devices"].as_array().cloned().unwrap_or_default();
-            if devices.is_empty() {
-                ui.add_space(12.0);
-                note(ui, p, "No devices paired yet.", 15.0);
-            }
-            for d in &devices {
-                divider(ui, p, 10.0);
-                let when = match d["ago"].as_u64() {
-                    Some(s) if s < 90 => "Synced just now".to_string(),
-                    Some(s) if s < 3600 => format!("Synced {} min ago", s / 60),
-                    Some(s) => format!("Synced {} h ago", s / 3600),
-                    None => "Not synced since Paladin started".to_string(),
-                };
-                row(ui, p, d["name"].as_str().unwrap_or("Another device"), Some(&when), 0.0, |_| {});
-            }
-            ui.add_space(16.0);
-            if wide(ui, p, "Pair a phone", Kind::Secondary) {
-                self.send(ctx, "pair", "");
-            }
-        });
         ui.add_space(8.0);
         ui.label(t("More", 14.0, "semi", p.soft));
         ui.add_space(8.0);

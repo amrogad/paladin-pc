@@ -1,4 +1,5 @@
-//! The PC's side of the shared rules: the core store, the Wi-Fi sync engine, and the bridge to the PC's own state.
+//! The PC's side of the shared rules: the core store and the bridge to the PC's own state. A PC doesn't pair with
+//! anything (Amro, 2026-12-11), so the sync engine never goes online.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -43,8 +44,7 @@ impl Group {
         let changed = Arc::new(AtomicBool::new(false));
         let flag = changed.clone();
         let on_change: paladin_core::sync::OnChange = Arc::new(move || flag.store(true, Ordering::Relaxed));
-        // A test run (PALADIN_DRY) stays off the network, so it opens no ports and shows no firewall prompt.
-        let engine = if std::env::var_os("PALADIN_DRY").is_some() { Engine::offline(store.clone(), on_change) } else { Engine::start(store.clone(), on_change) };
+        let engine = Engine::offline(store.clone(), on_change);
         Ok(Group { store, engine, changed })
     }
 
@@ -66,29 +66,6 @@ impl Group {
         s.paused = v.paused;
     }
 
-    /// After unpairing, devices that wrote events before stay in the history, but nothing syncs with them.
-    fn in_group(&self) -> bool {
-        self.store.lock().unwrap().meta.group_key.is_some()
-    }
-
-    pub fn devices(&self) -> Vec<paladin_core::sync::Peer> {
-        if !self.in_group() {
-            return Vec::new();
-        }
-        self.engine.peers()
-    }
-
-    pub fn peers(&self) -> usize {
-        if !self.in_group() {
-            return 0;
-        }
-        let st = self.store.lock().unwrap();
-        let me = st.meta.device.clone();
-        let mut others: Vec<&str> = st.events.iter().map(|e| e.device.as_str()).filter(|d| *d != me).collect();
-        others.sort();
-        others.dedup();
-        others.len()
-    }
 }
 
 /// Moves the older per-PC pass count, scheduled changes and waiting setting/pause requests into the shared events.
@@ -194,24 +171,6 @@ pub fn handle(g: &Group, cmd: &str, arg: &str, now: i64, settling: bool) -> Resu
         }
         "cancel" if arg.parse::<u32>().is_err() && !arg.starts_with("note:") => {
             Some(g.store.lock().unwrap().cancel(arg, now)?.unwrap_or_else(|| format!("No request {arg}.")))
-        }
-        "pair" => {
-            let code = g.engine.offer_pairing()?;
-            Some(format!(
-                "Pairing code: {code}\nOn the other device, open Paladin, choose Pair, and type this code in the next 10 minutes. Both have to be on the same Wi-Fi."
-            ))
-        }
-        "pair-with" => {
-            let offers = g.engine.offers();
-            match offers.as_slice() {
-                [] => Some("No device nearby is showing a pairing code. Start pairing on the other device first.".into()),
-                [o] => Some(g.engine.join(&o.ip, o.port, arg)?),
-                _ => Some("More than one device is showing a code. Pair them one at a time.".into()),
-            }
-        }
-        "unpair" => {
-            g.engine.unpair()?;
-            Some("This PC stopped syncing. Its rules stay as they are.".into())
         }
         _ => None,
     })

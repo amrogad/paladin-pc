@@ -44,8 +44,6 @@ pub struct Health {
     pub firewall: bool,
     pub certificate: bool,
     pub app_control: bool,
-    /// Another paired device runs a newer Paladin.
-    pub newer_peer: bool,
 }
 
 static HEALTH: Mutex<Option<Health>> = Mutex::new(None);
@@ -93,17 +91,7 @@ pub fn problems(h: &Health, s: &State, now: i64) -> Vec<String> {
     if s.settings.block_browsers && !h.app_control {
         out.push("The block on other browsers isn't on. Paladin keeps trying to put it back.".into());
     }
-    if h.newer_peer {
-        out.push("A paired device runs a newer Paladin. Update this one so they keep syncing everything.".into());
-    }
     out
-}
-
-pub fn note_newer_peer(newer: bool) {
-    let mut h = HEALTH.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(h) = h.as_mut() {
-        h.newer_peer = newer;
-    }
 }
 
 /// Copies back what the slow part of a round changed (it ran on a copy) without undoing what a command
@@ -137,7 +125,6 @@ pub fn doctor(h: &Health, s: &State, now: i64) -> String {
         format!("{}adult lists loaded", mark(h.lists)),
         format!("{}DNS firewall rules", mark(h.firewall)),
         format!("{}block on other browsers (App Control)", mark(h.app_control)),
-        format!("{}paired devices on the same version", mark(!h.newer_peer)),
     ];
     if s.mode == Mode::User && !s.retired {
         let (ok, what) = crate::system::exit::last_run();

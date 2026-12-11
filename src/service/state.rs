@@ -59,8 +59,6 @@ pub enum Kind {
     Retire,
     Setting,
     App,
-    /// Pairing a new device: it shares rules, so a fake "device" could loosen them. Opens a pairing hour.
-    Pair,
     /// Stopping partner emails, from before they were removed. Kept so an old saved request still loads.
     Partner,
     /// An installer file that isn't in winget. Paladin keeps an exact copy (`Request::hash`) and runs it when ready.
@@ -80,7 +78,6 @@ impl Kind {
             Kind::Retire => "retire",
             Kind::Setting => "setting",
             Kind::App => "unlock app",
-            Kind::Pair => "pair a device",
             Kind::File => "install file",
             Kind::Command => "admin command",
             Kind::Partner => "stop partner emails",
@@ -221,8 +218,6 @@ pub struct State {
     /// The Administrators group when the account was locked (the hidden admin and any accounts that were
     /// already there). After a reveal, anyone added beyond these is taken out again.
     pub admin_baseline: Vec<String>,
-    /// Pairing is allowed until then (set when a pair request has waited out the time lock).
-    pub pair_until: i64,
     /// The last trusted time, so a restart doesn't fall back on the PC's clock.
     pub trusted_floor: i64,
     pub reveal_until: i64,

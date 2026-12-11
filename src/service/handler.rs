@@ -50,7 +50,7 @@ pub static SHARED_RULES_MISSING: std::sync::atomic::AtomicBool = std::sync::atom
 
 pub struct Ctx<'a> {
     pub state: &'a mut State,
-    /// The rules shared with paired devices (passes, time lock, pause). None only in tests.
+    /// The shared rules (the time lock, pause and the person's own rules). None only in tests.
     pub group: Option<&'a crate::service::group::Group>,
     pub shared: &'a Shared,
     pub caller: Option<String>,
@@ -261,7 +261,7 @@ fn needs_confirm(ctx: &Ctx, id: &str) -> Option<&'static str> {
         };
     }
     let view = ctx.group?.view(ctx.now);
-    view.requests.iter().find(|r| (r.short == id || r.id == id) && !r.auto && r.ready <= ctx.now).map(|_| "This switches everything off on every paired device until you resume.")
+    view.requests.iter().find(|r| (r.short == id || r.id == id) && !r.auto && r.ready <= ctx.now).map(|_| "This switches everything off until you resume.")
 }
 
 fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
@@ -287,17 +287,7 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
     } else {
         arg
     };
-    // Pairing hands the rules to another device, and leaving stops sharing them: both wait the time lock,
-    // so a program can't pose as a paired device to switch protection off.
-    if matches!(cmd, "pair" | "pair-with" | "unpair") && ctx.state.pair_until <= now {
-        let wait = ctx.state.delay();
-        return Ok(format!(
-            "Pairing and unpairing wait the time lock. {}",
-            waiting(ctx.state.request(Kind::Pair, "", wait, now), now)
-        ));
-    }
-    // Before settling in, this PC switches off and on by itself at once, without touching the shared rules,
-    // so a paired phone stays on.
+    // Before settling in, this PC switches off and on by itself at once, without touching the shared rules.
     if !ctx.state.settled && (matches!(cmd, "pause" | "pass") || (cmd == "resume" && ctx.state.pc_paused)) {
         let s = &mut *ctx.state;
         let msg = match cmd {
@@ -336,12 +326,11 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
         }
     }
     let view = ctx.group.map(|g| g.view(now));
-    let peers = ctx.group.map(|g| g.peers()).unwrap_or(0);
     let s = &mut *ctx.state;
     Ok(match cmd {
-        "status" => status(s, view.as_ref(), peers, now),
+        "status" => status(s, view.as_ref(), now),
         "doctor" => crate::service::tick::doctor(&crate::service::tick::health(), s, now),
-        "status-json" => status_json(s, view.as_ref(), &ctx.group.map(|g| g.devices()).unwrap_or_default(), now),
+        "status-json" => status_json(s, view.as_ref(), now),
         "help" => help().to_string(),
         "note" => crate::service::notes::handle(arg, now)?,
         "notes" => crate::service::notes::handle("list", now)?,
@@ -685,7 +674,7 @@ fn passes_left(s: &State, view: Option<&paladin_core::View>, now: i64) -> i64 {
     }
 }
 
-pub fn status(s: &State, view: Option<&paladin_core::View>, peers: usize, now: i64) -> String {
+pub fn status(s: &State, view: Option<&paladin_core::View>, now: i64) -> String {
     let mut lines = Vec::new();
     lines.push(match s.mode {
         Mode::Admin => "Setup isn't finished: your account is still an administrator, so Paladin can be undone. 'paladin lock' finishes it.".to_string(),
@@ -727,9 +716,6 @@ pub fn status(s: &State, view: Option<&paladin_core::View>, peers: usize, now: i
     }
     lines.extend(s.requests.iter().map(|r| request_line(r, now)));
     lines.extend(view.iter().flat_map(|v| v.requests.iter().map(|r| shared_request_line(r, now))));
-    if peers > 0 {
-        lines.push(format!("Synced over Wi-Fi with {peers} other device{}.", if peers == 1 { "" } else { "s" }));
-    }
     lines.join("\n")
 }
 
@@ -757,7 +743,7 @@ fn request_title(what: &str) -> String {
 }
 
 /// The same as `status`, for the window.
-pub fn status_json(s: &State, view: Option<&paladin_core::View>, devices: &[paladin_core::sync::Peer], now: i64) -> String {
+pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> String {
     let mut requests: Vec<serde_json::Value> = s
         .requests
         .iter()
@@ -829,7 +815,6 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, devices: &[pala
         "problems": crate::service::tick::problems(&crate::service::tick::health(), s, now),
         "passes_on": s.settings.delay_minutes >= passes::MIN_LOCK_HOURS * 60,
         "requests": requests,
-        "devices": devices,
         "rules": s.custom_rules.iter().map(|(r, h)| {
             let (kind, name) = r.split_once(':').unwrap_or(("app", r));
             serde_json::json!({ "kind": kind, "name": name, "wait": paladin_core::rules::wait_text(*h), "keep": s.kept_rules.contains(r) })
@@ -1045,7 +1030,7 @@ fn protected_app(name: &str) -> Option<&'static str> {
     None
 }
 
-/// Puts the person's own rules in place when they change, on this PC or a paired device: a new site rule
+/// Puts the person's own rules in place when they change: a new site rule
 /// blocks the site, a new app rule locks the app. A removed rule undoes only what it did itself. Returns
 /// true when something changed.
 pub fn apply_custom_rules(s: &mut State) -> Result<bool> {
@@ -1315,10 +1300,6 @@ fn run_matured(ctx: &mut Ctx, r: &crate::service::state::Request) -> Result<Stri
             format!("Applied: {}.", r.arg)
         }
         Kind::Admin => "Use 'paladin admin reveal' for that one.".into(),
-        Kind::Pair => {
-            s.pair_until = now + 3600;
-            "Pairing is open for the next hour. Press Pair a phone again.".into()
-        }
         Kind::Command => {
             ctx.job = Some(Job::Command { request: r.clone() });
             String::new()
@@ -1588,7 +1569,7 @@ mod tests {
     #[test]
     fn status_reads() {
         let s = State::default();
-        let text = status(&s, None, 0, 1_800_000_000);
+        let text = status(&s, None, 1_800_000_000);
         assert!(text.contains("Setup isn't finished"));
         assert!(text.contains("4 of 4 passes"));
     }

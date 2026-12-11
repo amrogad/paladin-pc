@@ -181,22 +181,9 @@ fn configure_adguard(agh: &Agh) -> Result<()> {
     Ok(())
 }
 
-/// Lets paired devices on the same network reach Paladin: beacons, sync and pairing, local subnet only.
-pub fn ensure_sync_rules() -> Result<()> {
-    let exe = std::env::current_exe()?.display().to_string();
-    ps(&format!(
-        r#"
-$rules = @(
-    @{{ Name = 'paladin-sync-udp'; Protocol = 'UDP'; Port = '48761' }},
-    @{{ Name = 'paladin-sync-tcp'; Protocol = 'TCP'; Port = '48762-48763' }}
-)
-foreach ($r in $rules) {{
-    if (-not (Get-NetFirewallRule -Name $r.Name -ErrorAction SilentlyContinue)) {{
-        New-NetFirewallRule -Name $r.Name -DisplayName "Paladin: Wi-Fi sync ($($r.Protocol))" -Direction Inbound -Protocol $r.Protocol -LocalPort $r.Port -RemoteAddress LocalSubnet -Program '{exe}' -Action Allow | Out-Null
-    }}
-}}
-"#
-    ))?;
+/// A PC doesn't pair any more, so the inbound rules older versions opened for Wi-Fi sync come out.
+pub fn remove_sync_rules() -> Result<()> {
+    ps("Get-NetFirewallRule -Name 'paladin-sync-udp','paladin-sync-tcp' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")?;
     Ok(())
 }
 
