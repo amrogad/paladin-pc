@@ -73,6 +73,12 @@ pub fn blocked_names(s: &State, name: &str) -> Vec<String> {
         let by_word = plain && !general && word.len() >= 3 && p_lower.split(' ').any(|w| w == word);
         if p_lower == lower || by_word {
             add(&p);
+            // The browser's own program goes with its product: Opera's launcher is named for the product only.
+            for w in p_lower.split(' ') {
+                if let Some(b) = system::BROWSERS.iter().find(|b| **b == format!("{w}.exe")) {
+                    add(b);
+                }
+            }
         }
     }
     out
@@ -1534,6 +1540,7 @@ mod tests {
         assert!(handle(&mut ctx, "allow", "game.exe").contains("Ready in 2h"));
         assert!(handle(&mut ctx, "allow", "brave").contains("Ready in 2h"));
         assert_eq!(ctx.state.requests.last().unwrap().arg, "brave.exe | Brave Browser | Brave");
+        assert_eq!(blocked_names(ctx.state, "Opera Internet Browser"), vec!["Opera Internet Browser".to_string(), "opera.exe".into()]);
         assert!(handle(&mut ctx, "allow", "browser").contains("isn't blocked"));
         assert!(handle(&mut ctx, "allow", "notepad++").contains("isn't blocked"));
         assert!(handle(&mut ctx, "rule", "app snapchat 7d").starts_with("On the PC nothing waits longer"));
