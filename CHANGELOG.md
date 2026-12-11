@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 beta (not released yet)
+## 0.1.0 beta (2026-12-11)
 
 First public beta for Windows. The Android app moved to its own repository, [amrogad/paladin](https://github.com/amrogad/paladin).
 
