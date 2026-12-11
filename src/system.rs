@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 use serde_json::json;
-use winreg::enums::{HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ALL_ACCESS};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ALL_ACCESS};
 use winreg::RegKey;
 
 use crate::service::state::home;
@@ -519,6 +519,43 @@ pub fn dns_firewall(on: bool) -> Result<()> {
     let verb = if on { "Enable-NetFirewallRule" } else { "Disable-NetFirewallRule" };
     ps(&format!("{verb} -Name {} -ErrorAction SilentlyContinue", DNS_RULES.map(quote).join(",")))?;
     Ok(())
+}
+
+// ---------- Browsers on this PC ----------
+
+/// The browsers Windows knows on this PC (its list of internet clients), with their program, Edge left out.
+pub fn browsers_on_pc() -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    let places = [
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Clients\StartMenuInternet"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Clients\StartMenuInternet"),
+        (HKEY_CURRENT_USER, r"SOFTWARE\Clients\StartMenuInternet"),
+    ];
+    for (root, path) in places {
+        let Ok(key) = RegKey::predef(root).open_subkey(path) else { continue };
+        for name in key.enum_keys().flatten() {
+            let Ok(client) = key.open_subkey(&name) else { continue };
+            let label: String = client.get_value("").unwrap_or_else(|_| name.clone());
+            let Ok(command) = client.open_subkey(r"shell\open\command").and_then(|c| c.get_value::<String, _>("")) else { continue };
+            let exe = program_of(&command);
+            let file = exe.file_name().and_then(|f| f.to_str()).unwrap_or("").to_ascii_lowercase();
+            if matches!(file.as_str(), "msedge.exe" | "iexplore.exe") || !exe.is_file() || out.iter().any(|(_, e)| *e == exe) {
+                continue;
+            }
+            out.push((label, exe));
+        }
+    }
+    out
+}
+
+/// The program a command line starts: `"C:\x\app.exe" --flag` or `C:\x\app.exe --flag`.
+fn program_of(command: &str) -> PathBuf {
+    let c = command.trim();
+    if let Some(rest) = c.strip_prefix('"') {
+        return PathBuf::from(rest.split('"').next().unwrap_or(""));
+    }
+    let end = c.to_ascii_lowercase().find(".exe").map_or(c.len(), |i| i + 4);
+    PathBuf::from(&c[..end])
 }
 
 // ---------- Windows Sandbox and WSL ----------
@@ -1160,6 +1197,12 @@ pub fn winget(args: &[&str]) -> Result<(i32, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_browser_program_is_read_from_its_command() {
+        assert_eq!(program_of(r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --single-argument %1"#), PathBuf::from(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert_eq!(program_of(r"C:\Opera\launcher.exe -noautoupdate"), PathBuf::from(r"C:\Opera\launcher.exe"));
+    }
 
     #[test]
     fn every_kind_of_single_quote_is_escaped() {

@@ -78,6 +78,12 @@ pub fn blocked_names(s: &State, name: &str) -> Vec<String> {
     out
 }
 
+/// Whether Paladin blocks a program by default (another browser), from its file, built-as and product names.
+pub fn blocked_by_default(names: &[String]) -> bool {
+    let fresh = State::default();
+    names.iter().any(|n| !blocked_names(&fresh, n).is_empty())
+}
+
 /// Asks to allow an app Paladin blocks: it waits the time lock, then runs normally.
 fn allow_app(s: &mut State, name: &str, now: i64) -> String {
     let name = name.trim().trim_matches('"');

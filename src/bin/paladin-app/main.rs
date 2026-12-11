@@ -81,6 +81,8 @@ struct App {
     confirming: Option<String>,
     last_refresh: Instant,
     tour: Option<usize>,
+    /// The other browsers on this PC, read once when the tour reaches them.
+    found: Arc<Mutex<Option<Vec<Found>>>>,
     logo_small: TextureHandle,
     logo_big: TextureHandle,
     scroll_to: Option<f32>,
@@ -88,7 +90,10 @@ struct App {
     shots: Option<shots::Shots>,
 }
 
-const TOUR_STEPS: usize = 5;
+const TOUR_STEPS: usize = 7;
+
+/// A browser found on this PC: its name, its program, and the names Paladin's app block goes by.
+type Found = (String, String, Vec<String>);
 
 /// The tour shows once per Windows account. It's only a convenience, so a plain file is enough.
 /// Shows each thing that happened by itself (a wait that ran out) as a notification, once, even when the
@@ -142,9 +147,11 @@ impl App {
     fn new(cc: &eframe::CreationContext) -> App {
         let ctx = &cc.egui_ctx;
         style(ctx);
+        // The installer shows the rest of the tour before installing; the first time the window opens it
+        // starts at the account step, which has to run as the person.
         let tour = match std::fs::read_to_string(tour_marker()) {
             Ok(text) => text.trim().strip_prefix("page ").and_then(|n| n.parse().ok()),
-            Err(_) => Some(0),
+            Err(_) => Some(1),
         };
         paladin::partner::forget_old_key();
         let app_shared: Arc<Mutex<Shared>> = Arc::default();
@@ -174,6 +181,7 @@ impl App {
             confirming: None,
             last_refresh: Instant::now(),
             tour,
+            found: Arc::default(),
             logo_small: texture(ctx, "logo60", 60, include_bytes!("../../../assets/logo60.rgba")),
             logo_big: texture(ctx, "logo112", 112, include_bytes!("../../../assets/logo112.rgba")),
             scroll_to: None,
@@ -210,6 +218,46 @@ impl App {
             s.status = status;
             s.busy = false;
             ctx2.request_repaint();
+        });
+    }
+
+    /// The other browsers on this PC, each locked or allowed, with Allow on the locked ones.
+    fn found_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
+        let found = self.found.lock().unwrap().clone();
+        let Some(found) = found else {
+            let shared = self.found.clone();
+            *shared.lock().unwrap() = Some(Vec::new());
+            let c = ctx.clone();
+            std::thread::spawn(move || {
+                let list: Vec<Found> = paladin::system::browsers_on_pc()
+                    .into_iter()
+                    .filter_map(|(label, exe)| {
+                        let names = paladin::system::installer::app_names(&exe).unwrap_or_default();
+                        paladin::service::handler::blocked_by_default(&names).then(|| (label, exe.display().to_string(), names))
+                    })
+                    .collect();
+                *shared.lock().unwrap() = Some(list);
+                c.request_repaint();
+            });
+            return;
+        };
+        let allowed: Vec<String> = st["allowed"].as_array().into_iter().flatten().filter(|a| a["kind"] == "app").filter_map(|a| a["name"].as_str()).map(str::to_ascii_lowercase).collect();
+        card(ui, p, |ui| {
+            if found.is_empty() {
+                note(ui, p, "No other browsers on this PC.", 14.5);
+                return;
+            }
+            for (i, (label, path, names)) in found.iter().enumerate() {
+                if i > 0 {
+                    divider(ui, p, 10.0);
+                }
+                let open = names.iter().any(|n| allowed.contains(&n.to_ascii_lowercase()));
+                row(ui, p, label, Some(if open { "Allowed" } else { "Locked" }), 120.0, |ui| {
+                    if !open && button(ui, p, "Allow", Kind::Secondary, Vec2::new(104.0, 38.0), 10, 14.5).clicked() {
+                        self.send(ctx, "allow-file", path);
+                    }
+                });
+            }
         });
     }
 
@@ -629,6 +677,9 @@ impl App {
             } else if self.more_row(ui, p, "Pause Paladin", &waits_label(st, &wait)) {
                 self.send(ctx, "pause", "");
             }
+            if self.more_row(ui, p, "Show the tour", "How Paladin works, your browser, what it locks") {
+                self.tour = Some(0);
+            }
         });
     }
 
@@ -938,7 +989,7 @@ impl App {
         let top = ui.cursor().top();
         ui.horizontal(|ui| {
             ui.set_height(40.0);
-            if matches!(page, 1 | 3) {
+            if matches!(page, 1 | 3 | 4) {
                 let (rect, r) = ui.allocate_exact_size(Vec2::new(80.0, 40.0), Sense::click());
                 chevron(ui, Pos2::new(rect.left() + 6.0, rect.center().y), true, p.ink);
                 ui.painter().text(Pos2::new(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, "Back", FontId::new(17.0, FontFamily::Name("semi".into())), p.ink);
@@ -1002,7 +1053,7 @@ impl App {
                 card(ui, p, |ui| {
                     for (head, text) in [
                         ("What stays the same", "Your files, apps, games and settings. Windows updates keep working."),
-                        ("What Paladin does for you", "Admin jobs: installing apps, updates, unlocking an app. Installer files and VPN-type apps wait the time lock."),
+                        ("What Paladin does for you", "Admin jobs, like updates. Installing an app or running one as admin waits the time lock: right-click it, then Paladin."),
                         ("Getting admin back", "Ask for the admin password. It comes out after the time lock, never before."),
                     ] {
                         ui.label(t(head, 16.0, "semi", p.ink));
@@ -1026,6 +1077,30 @@ impl App {
                 "Continue"
             }
             3 => {
+                big(ui, "Your browser");
+                body(ui, "Paladin works in Microsoft Edge. It filters every page there, and private windows stay off.");
+                ui.add_space(20.0);
+                card(ui, p, |ui| {
+                    for (head, text) in [
+                        ("Other browsers", "They can't run while Paladin is on, so the filter can't be skipped. The next step shows the ones on this PC."),
+                        ("Allowing one", "An allowed browser still goes through Paladin's site filter. Allowing waits your time lock, unless you haven't started it."),
+                    ] {
+                        ui.label(t(head, 16.0, "semi", p.ink));
+                        ui.add_space(4.0);
+                        note(ui, p, text, 14.5);
+                        ui.add_space(12.0);
+                    }
+                });
+                "Continue"
+            }
+            4 => {
+                big(ui, "What Paladin locks");
+                body(ui, "The other browsers on this PC. Allow one if you need it: it waits your time lock, unless you haven't started it.");
+                ui.add_space(20.0);
+                self.found_card(ui, ctx, p, st);
+                "Continue"
+            }
+            5 => {
                 // The live check: green only when Paladin's own check found every part working.
                 let problems: Vec<String> = st["problems"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default();
                 let ok = problems.is_empty() && on_user;
@@ -1039,7 +1114,7 @@ impl App {
                 if !ok {
                     card(ui, p, |ui| {
                         if !on_user {
-                            note(ui, p, "Your account is still an administrator. Go back one step to finish that.", 14.5);
+                            note(ui, p, "Your account is still an administrator. Finish setup on Home fixes that.", 14.5);
                         }
                         for problem in &problems {
                             note(ui, p, problem, 14.5);
@@ -1099,10 +1174,13 @@ impl App {
                     if !on_user {
                         let marker = tour_marker();
                         let _ = std::fs::create_dir_all(marker.parent().unwrap());
-                        let _ = std::fs::write(marker, "page 2");
+                        let _ = std::fs::write(marker, "page 5");
                         self.send(ctx, "lock", "");
+                        // The installer already showed the time lock, the browser and what Paladin locks.
+                        self.tour = Some(5);
+                    } else {
+                        self.tour = Some(2);
                     }
-                    self.tour = Some(2);
                 }
                 n if n + 1 >= TOUR_STEPS => self.finish_tour(),
                 n => self.tour = Some(n + 1),
