@@ -66,10 +66,11 @@ struct App {
     lengths: [(String, usize); 1],
     /// "Start my time lock" was pressed once and waits for the second, deliberate press.
     settle_asked: bool,
-    /// The block form: app (0) or site (1), the name, and how long unblocking waits (0 = the time lock).
+    /// The block form: app (0) or site (1), and the name.
     rule_kind: usize,
     rule_name: String,
-    rule_wait: usize,
+    /// What's typed in the allow box.
+    allow_name: String,
     /// The new locked note form: its name, its text, and which wait is picked.
     note_title: String,
     note_text: String,
@@ -165,7 +166,7 @@ impl App {
             settle_asked: false,
             rule_kind: 1,
             rule_name: String::new(),
-            rule_wait: 0,
+            allow_name: String::new(),
             note_title: String::new(),
             note_text: String::new(),
             note_wait: 2,
@@ -391,12 +392,12 @@ impl App {
 
     fn sites(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
         self.block_card(ui, ctx, p, st);
+        self.allow_card(ui, ctx, p, st);
     }
 
-    /// Blocking an app or site, with how long unblocking it waits: the time lock, longer, or never. A longer
-    /// wait is one of the person's own rules, listed below the form.
+    /// Blocking an app or site applies now; unblocking it waits the time lock. Rules from before, which
+    /// can't be made any more, are listed below the form until they're removed.
     fn block_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
-        const WAITS: [(&str, &str); 6] = [("Time lock", ""), ("1 day", "24"), ("3 days", "72"), ("1 week", "7d"), ("30 days", "30d"), ("Never", "never")];
         let rules = st["rules"].as_array().cloned().unwrap_or_default();
         let waiting: Vec<String> = st["requests"].as_array().into_iter().flatten().filter_map(|r| r["what"].as_str()).map(|w| w.to_lowercase()).collect();
         card(ui, p, |ui| {
@@ -419,59 +420,67 @@ impl App {
                         .desired_width((ui.available_width() - 8.0).clamp(160.0, 360.0)),
                 );
             });
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             let name = self.rule_name.trim().to_string();
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                ui.spacing_mut().interact_size.y = 42.0;
-                ui.add_sized(Vec2::new(0.0, 42.0), egui::Label::new(t("Unblocking waits", 15.0, "", p.soft)));
-                self.rule_wait = self.rule_wait.min(WAITS.len() - 1);
-                let picked = &mut self.rule_wait;
-                combo(ui, p, "block-wait", WAITS[*picked].0, 130.0, |ui| {
-                    for (i, (label, _)) in WAITS.iter().enumerate() {
-                        ui.selectable_value(picked, i, t(*label, 16.0, "", p.ink));
-                    }
-                });
-            });
+            if wide(ui, p, "Block", Kind::Primary) && !name.is_empty() {
+                self.send(ctx, if site { "block" } else { "lock-app" }, &name);
+                self.rule_name.clear();
+            }
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let half = ((ui.available_width() - 8.0) / 2.0).max(100.0);
-                if button(ui, p, "Block", Kind::Primary, Vec2::new(half, 44.0), 12, 15.0).clicked() && !name.is_empty() {
-                    let kind = if site { "site" } else { "app" };
-                    match WAITS[self.rule_wait].1 {
-                        "" => self.send(ctx, if site { "block" } else { "lock-app" }, &name),
-                        w => self.send(ctx, "rule", &format!("{kind} {name} {w}")),
-                    }
-                    self.rule_name.clear();
-                }
-                if button(ui, p, if site { "Unblock" } else { "Allow" }, Kind::Secondary, Vec2::new(half, 44.0), 12, 15.0).clicked() && !name.is_empty() {
-                    self.send(ctx, if site { "unblock" } else { "unlock-app" }, &name);
-                    self.rule_name.clear();
-                }
-            });
-            ui.add_space(12.0);
-            note(ui, p, &if site {
-                "Blocking applies now. Adult sites never unblock.".to_string()
-            } else {
-                "Blocking applies now. A name covers every app with that word in it.".to_string()
-            }, 14.0);
+            note(ui, p, if site { "Blocking applies now. Unblocking waits the time lock." } else { "Blocking applies now. A name covers every app with that word in it." }, 14.0);
             if rules.is_empty() {
                 return;
             }
             ui.add_space(6.0);
             for r in &rules {
                 divider(ui, p, 10.0);
-                let (kind, name, wait) = (r["kind"].as_str().unwrap_or("app"), r["name"].as_str().unwrap_or(""), r["wait"].as_str().unwrap_or(""));
+                let (kind, name) = (r["kind"].as_str().unwrap_or("app"), r["name"].as_str().unwrap_or(""));
                 let leaving = waiting.iter().any(|w| *w == format!("remove the rule for the {kind} {name}"));
-                let hint = match (wait, leaving) {
-                    (_, true) => format!("{} · removal is waiting (see Pending)", capital(kind)),
-                    ("never", _) => format!("{} · never unblocks", capital(kind)),
-                    _ => format!("{} · unblocking waits {wait}", capital(kind)),
-                };
-                row(ui, p, name, Some(&hint), 254.0, |ui| {
+                let hint = if leaving { format!("{} · removal is waiting (see Pending)", capital(kind)) } else { format!("{} · unblocking waits the time lock", capital(kind)) };
+                row(ui, p, name, Some(&hint), 120.0, |ui| {
                     if !leaving && button(ui, p, "Remove", Kind::Secondary, Vec2::new(104.0, 38.0), 10, 14.5).clicked() {
                         self.send(ctx, "rule", &format!("{kind} {name} off"));
+                    }
+                });
+            }
+        });
+    }
+
+    /// The allow list: a site by its exact name, or an app Paladin blocks (another browser). Adding waits the
+    /// time lock; taking one off is stricter, so it applies now.
+    fn allow_card(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, st: &Value) {
+        let allowed = st["allowed"].as_array().cloned().unwrap_or_default();
+        card(ui, p, |ui| {
+            title(ui, p, "Allow a site or app");
+            ui.add_space(14.0);
+            let mut go = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut self.allow_name)
+                        .hint_text(t("example.com or Firefox", 16.0, "", p.soft))
+                        .font(FontId::new(16.0, FontFamily::Proportional))
+                        .margin(Margin::symmetric(14, 13))
+                        .desired_width((ui.available_width() - 108.0).max(120.0)),
+                );
+                go = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if button(ui, p, "Allow", Kind::Primary, Vec2::new(100.0, 44.0), 12, 15.0).clicked() {
+                    go = true;
+                }
+            });
+            let name = self.allow_name.trim().to_string();
+            if go && !name.is_empty() {
+                self.send(ctx, "allow", &name);
+                self.allow_name.clear();
+            }
+            ui.add_space(12.0);
+            note(ui, p, "Allowing waits the time lock. Adult sites never open. A site opens by its exact name. For an app, right-click it, then Paladin, then Allow this app.", 14.0);
+            for a in &allowed {
+                divider(ui, p, 10.0);
+                let (kind, name) = (a["kind"].as_str().unwrap_or("site"), a["name"].as_str().unwrap_or(""));
+                row(ui, p, name, Some(&format!("{} · allowed", capital(kind))), 120.0, |ui| {
+                    if button(ui, p, "Remove", Kind::Secondary, Vec2::new(104.0, 38.0), 10, 14.5).clicked() {
+                        self.send(ctx, "disallow", name);
                     }
                 });
             }
@@ -680,7 +689,6 @@ impl App {
             ("dns_filter", "Filter adult sites", "Checked on this computer, offline."),
             ("keyword_filter", "Filter page addresses", "Blocks adult searches, words in addresses and subreddits."),
             ("block_browsers", "One browser only", "Other browsers can't run, so the filter can't be skipped."),
-            ("listed_never", "Never unblock listed sites", "Sites on Paladin's adult lists. Off: they unblock after the time lock."),
         ]
         .into_iter()
         .enumerate()

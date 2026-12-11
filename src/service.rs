@@ -254,7 +254,6 @@ fn setting_text(arg: &str) -> String {
         Setting::DnsFilter => "The adult filter",
         Setting::KeywordFilter => "\"Filter page addresses\"",
         Setting::BlockBrowsers => "\"One browser only\"",
-        Setting::ListedNever => "\"Never unblock listed sites\"",
     };
     format!("{label} is {} now", setting.show(v))
 }

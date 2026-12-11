@@ -86,6 +86,16 @@ impl Agh {
         self.set_user_rules(&rules)
     }
 
+    /// Takes away an unblock of this name (both forms), so the filter judges it again.
+    pub fn drop_allow(&self, host: &str) -> Result<()> {
+        let allows = [format!("@@||{host}^"), format!("@@|{host}^")];
+        let current = self.user_rules()?;
+        if current.iter().any(|r| allows.contains(r)) {
+            self.set_user_rules(&current.into_iter().filter(|r| !allows.contains(r)).collect::<Vec<_>>())?;
+        }
+        Ok(())
+    }
+
     /// Takes away a block (only a block; an unblock stays).
     pub fn drop_block(&self, host: &str) -> Result<()> {
         let block = format!("||{host}^");

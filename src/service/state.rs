@@ -77,7 +77,7 @@ impl Kind {
             Kind::Pause => "pause",
             Kind::Retire => "retire",
             Kind::Setting => "setting",
-            Kind::App => "unlock app",
+            Kind::App => "allow app",
             Kind::File => "install file",
             Kind::Command => "admin command",
             Kind::Partner => "stop partner emails",
@@ -130,9 +130,6 @@ pub struct Settings {
     pub keyword_filter: bool,
     /// Other browsers can't run, so Edge is the only way onto the web.
     pub block_browsers: bool,
-    /// Sites only on Paladin's adult lists (the family filters don't both flag them) are never unblocked;
-    /// off, they unblock after the time lock.
-    pub listed_never: bool,
 }
 
 impl Default for Settings {
@@ -146,7 +143,6 @@ impl Default for Settings {
             dns_filter: true,
             keyword_filter: true,
             block_browsers: true,
-            listed_never: false,
         }
     }
 }
@@ -231,6 +227,8 @@ pub struct State {
     pub words: Vec<String>,
     /// Sites the person unblocked; the page filter stops judging them by their name.
     pub allowed_sites: Vec<String>,
+    /// Apps Paladin blocks by default (browsers) that the person allowed after the time lock.
+    pub allowed_apps: Vec<String>,
     /// From then on only the sites worth reading are decrypted (D13). A narrower filter is a loosening, so on
     /// a PC that already ran Paladin it starts a day after this version arrives.
     pub narrow_at: i64,

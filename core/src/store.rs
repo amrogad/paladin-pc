@@ -304,7 +304,8 @@ impl Store {
         if let Some(r) = v.requests.iter().find(|r| r.what == t.describe(value)) {
             return Ok(format!("Already waiting, applies in {}.", left(r.ready - now)));
         }
-        let wait = (v.settings.delay_minutes * 60).max(current.min(crate::rules::RULE_MAX_HOURS) * 3600);
+        // Nothing waits longer than the time lock (Amro, 2026-12-11: "rules and all").
+        let wait = v.settings.delay_minutes * 60;
         let ready = now + wait;
         self.append(Kind::Loosen { key: t.name(), value, ready }, now)?;
         let what = if value == 0 { format!("Removing your {who} rule") } else { format!("Shortening your {who} rule to {}", t.show(value)) };
@@ -322,9 +323,9 @@ impl Store {
         let t = Target::Keep(rule.clone());
         let v = self.view(now);
         let who = t.target_name();
-        let Some(&hours) = v.settings.rules.get(&rule) else {
+        if !v.settings.rules.contains_key(&rule) {
             return Ok(format!("There's no rule for {who}."));
-        };
+        }
         let current = t.get(&v.settings);
         if value == current {
             return Ok(if value == 1 { format!("{who} is already blocked in passes too.") } else { format!("Passes already lift your {who} rule.") });
@@ -341,7 +342,7 @@ impl Store {
         if let Some(r) = v.requests.iter().find(|r| r.what == t.describe(value)) {
             return Ok(format!("Already waiting, applies in {}.", left(r.ready - now)));
         }
-        let wait = (v.settings.delay_minutes * 60).max(hours.min(crate::rules::RULE_MAX_HOURS) * 3600);
+        let wait = v.settings.delay_minutes * 60;
         let ready = now + wait;
         self.append(Kind::Loosen { key: t.name(), value, ready }, now)?;
         Ok(format!("Letting passes lift your {who} rule waits {}. Cancel it in Pending.", left(ready - now)))
@@ -514,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn keeping_a_rule_through_passes_is_instant_and_letting_go_waits_the_rule() {
+    fn keeping_a_rule_through_passes_is_instant_and_letting_go_waits_the_lock() {
         let mut s = Store::open(&temp("keep"), "phone", Settings::default()).unwrap();
         assert_eq!(s.change("keep:app:snapchat", "on", t(100), false).unwrap(), "There's no rule for Snapchat.");
         s.change("rule:app:snapchat", "7d", t(100), false).unwrap();
@@ -523,12 +524,12 @@ mod tests {
         assert!(!s.rule_loosens("keep:app:snapchat", "on", t(111)));
         assert!(s.rule_loosens("keep:app:snapchat", "off", t(111)));
         let said = s.change("keep:app:snapchat", "off", t(120), false).unwrap();
-        assert!(said.starts_with("Letting passes lift your Snapchat rule waits 7 days"), "{said}");
+        assert!(said.starts_with("Letting passes lift your Snapchat rule waits 2 hours"), "{said}");
         assert!(s.change("keep:app:snapchat", "off", t(130), false).unwrap().starts_with("Already waiting"));
-        let v = s.view(t(120 + 167 * 3600));
+        let v = s.view(t(120 + 3600));
         assert!(v.settings.keep.contains("app:snapchat"));
         assert_eq!(v.requests[0].what, "passes lift the rule for the app Snapchat");
-        assert!(!s.view(t(120 + 168 * 3600)).settings.keep.contains("app:snapchat"));
+        assert!(!s.view(t(120 + 2 * 3600)).settings.keep.contains("app:snapchat"));
         // A parent's PIN lets go at once.
         s.change("keep:app:snapchat", "on", t(200 * 3600), false).unwrap();
         s.change("keep:app:snapchat", "off", t(200 * 3600 + 1), true).unwrap();
@@ -536,16 +537,17 @@ mod tests {
     }
 
     #[test]
-    fn rules_tighten_now_and_loosen_after_their_own_wait() {
+    fn rules_tighten_now_and_loosen_after_the_time_lock() {
         let mut s = Store::open(&temp("rules"), "phone", Settings::default()).unwrap();
         let said = s.change("rule:app:snapchat", "7d", t(100), false).unwrap();
         assert_eq!(said, "Snapchat now waits 7 days to unblock.");
         assert_eq!(s.view(t(101)).settings.rules["app:snapchat"], 168);
         assert!(s.change("rule:app:snapchat", "never", t(110), false).unwrap().contains("never unblocks"));
         let said = s.change("rule:app:snapchat", "off", t(120), false).unwrap();
-        assert!(said.starts_with("Removing your Snapchat rule waits 30 days."), "{said}");
+        // Nothing waits longer than the time lock, a never rule included.
+        assert!(said.starts_with("Removing your Snapchat rule waits 2 hours."), "{said}");
         assert!(s.change("rule:app:snapchat", "off", t(130), false).unwrap().starts_with("Already waiting"));
-        assert_eq!(s.view(t(120) + 30 * 86400).settings.rules.get("app:snapchat"), None);
+        assert_eq!(s.view(t(120) + 2 * 3600).settings.rules.get("app:snapchat"), None);
     }
 
     #[test]

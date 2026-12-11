@@ -54,7 +54,6 @@ pub enum Setting {
     DnsFilter,
     KeywordFilter,
     BlockBrowsers,
-    ListedNever,
 }
 
 impl Setting {
@@ -66,7 +65,6 @@ impl Setting {
             "dns-filter" | "site-filter" => Some(Setting::DnsFilter),
             "keyword-filter" => Some(Setting::KeywordFilter),
             "block-browsers" => Some(Setting::BlockBrowsers),
-            "listed-never" => Some(Setting::ListedNever),
             _ => None,
         }
     }
@@ -89,7 +87,6 @@ impl Setting {
             Setting::DnsFilter => "dns-filter",
             Setting::KeywordFilter => "keyword-filter",
             Setting::BlockBrowsers => "block-browsers",
-            Setting::ListedNever => "listed-never",
         }
     }
 
@@ -98,7 +95,7 @@ impl Setting {
             Setting::PassesPerWeek => (0, 14),
             Setting::PassMinutes => (5, 24 * 60),
             Setting::DelayMinutes => (0, 30 * 24 * 60),
-            Setting::DnsFilter | Setting::KeywordFilter | Setting::BlockBrowsers | Setting::ListedNever => (0, 1),
+            Setting::DnsFilter | Setting::KeywordFilter | Setting::BlockBrowsers => (0, 1),
         }
     }
 
@@ -110,7 +107,6 @@ impl Setting {
             Setting::DnsFilter => s.settings.dns_filter as i64,
             Setting::KeywordFilter => s.settings.keyword_filter as i64,
             Setting::BlockBrowsers => s.settings.block_browsers as i64,
-            Setting::ListedNever => s.settings.listed_never as i64,
         }
     }
 
@@ -122,14 +118,13 @@ impl Setting {
             Setting::DnsFilter => s.settings.dns_filter = value != 0,
             Setting::KeywordFilter => s.settings.keyword_filter = value != 0,
             Setting::BlockBrowsers => s.settings.block_browsers = value != 0,
-            Setting::ListedNever => s.settings.listed_never = value != 0,
         }
     }
 
     pub fn show(self, value: i64) -> String {
         match self {
             Setting::DelayMinutes => paladin_core::rules::lock_text(value),
-            Setting::DnsFilter | Setting::KeywordFilter | Setting::BlockBrowsers | Setting::ListedNever => {
+            Setting::DnsFilter | Setting::KeywordFilter | Setting::BlockBrowsers => {
                 (if value != 0 { "on" } else { "off" }).into()
             }
             _ => value.to_string(),
@@ -139,7 +134,7 @@ impl Setting {
     /// True when the new value makes Paladin weaker.
     pub fn loosens(self, current: i64, value: i64) -> bool {
         match self {
-            Setting::DelayMinutes | Setting::DnsFilter | Setting::KeywordFilter | Setting::BlockBrowsers | Setting::ListedNever => {
+            Setting::DelayMinutes | Setting::DnsFilter | Setting::KeywordFilter | Setting::BlockBrowsers => {
                 value < current
             }
             _ => value > current,
@@ -151,7 +146,7 @@ impl Setting {
 pub fn change(s: &mut State, name: &str, value: &str, now: i64) -> String {
     let Some(setting) = Setting::parse(name) else {
         return format!(
-            "Unknown setting '{name}'. Settings: passes-per-week, pass-minutes, delay-minutes, dns-filter, keyword-filter, block-browsers, listed-never."
+            "Unknown setting '{name}'. Settings: passes-per-week, pass-minutes, delay-minutes, dns-filter, keyword-filter, block-browsers."
         );
     };
     let value = match value.trim().to_ascii_lowercase().as_str() {

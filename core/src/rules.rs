@@ -611,17 +611,15 @@ impl<'a> Folding<'a> {
         if self.forced.contains(&e.id()) {
             return asked_ready;
         }
-        // Removing or shortening a rule waits as long as the rule does (up to 30 days), so a week rule
-        // can't be dropped on the time lock and then skipped.
-        let rule_wait = match &e.kind {
-            Kind::Loosen { key, .. } => match Target::parse(key) {
-                // Letting passes lift a rule waits as long as removing it would.
-                Some(Target::Rule(r) | Target::Keep(r)) => Target::Rule(r).get(&self.settings).min(RULE_MAX_HOURS),
-                _ => 0,
-            },
-            _ => 0,
-        };
-        asked_ready.max(e.at + (self.settings.delay_minutes.max(0) * 60).max(rule_wait * clock::HOUR))
+        let lock = e.at + self.settings.delay_minutes.max(0) * 60;
+        // Changing a rule waits the time lock and no longer (Amro, 2026-12-11: "blocking or allowing can't be
+        // longer than the default time lock, rules and all"), a removal asked before then included.
+        if let Kind::Loosen { key, .. } = &e.kind {
+            if matches!(Target::parse(key), Some(Target::Rule(_) | Target::Keep(_))) {
+                return lock;
+            }
+        }
+        asked_ready.max(lock)
     }
 }
 
@@ -954,21 +952,24 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_rule_waits_as_long_as_the_rule() {
+    fn removing_a_rule_waits_the_time_lock_only() {
         let es = vec![genesis(), rule(10, 2, "app:snapchat", "set", 168), rule(20, 3, "app:snapchat", "loosen", 0)];
-        // Asked with the 2-hour lock, but the rule is a week.
-        let v = fold(&es, 20 + 3 * H);
+        // A week rule still goes on the 2-hour lock.
+        let v = fold(&es, 20 + H);
         assert_eq!(v.settings.rules.get("app:snapchat"), Some(&168));
-        assert_eq!(v.requests[0].ready, 20 + 168 * H);
+        assert_eq!(v.requests[0].ready, 20 + 2 * H);
         assert_eq!(v.requests[0].what, "remove the rule for the app Snapchat");
-        assert!(fold(&es, 20 + 168 * H).settings.rules.is_empty());
+        assert!(fold(&es, 20 + 2 * H).settings.rules.is_empty());
     }
 
     #[test]
-    fn shortening_a_rule_waits_the_longer_wait_and_never_waits_thirty_days() {
-        let es = vec![genesis(), rule(10, 2, "site:example.com", "set", RULE_NEVER), rule(20, 3, "site:example.com", "loosen", 24)];
-        assert_eq!(fold(&es, 20 + 29 * 24 * H).settings.rules["site:example.com"], RULE_NEVER);
-        assert_eq!(fold(&es, 20 + 30 * 24 * H).settings.rules["site:example.com"], 24);
+    fn a_never_rule_and_a_removal_asked_for_thirty_days_wait_the_time_lock() {
+        let mut es = vec![genesis(), rule(10, 2, "site:example.com", "set", RULE_NEVER), rule(20, 3, "site:example.com", "loosen", 24)];
+        assert_eq!(fold(&es, 20 + H).settings.rules["site:example.com"], RULE_NEVER);
+        assert_eq!(fold(&es, 20 + 2 * H).settings.rules["site:example.com"], 24);
+        // Saved by an older build with the rule's own 30 days.
+        es[2] = ev("a", 3, 20, Kind::Loosen { key: "rule:site:example.com".into(), value: 0, ready: 20 + 30 * 24 * H });
+        assert!(fold(&es, 20 + 2 * H).settings.rules.is_empty());
     }
 
     #[test]
@@ -1010,7 +1011,7 @@ mod tests {
     }
 
     #[test]
-    fn letting_passes_lift_a_kept_rule_waits_as_long_as_the_rule() {
+    fn letting_passes_lift_a_kept_rule_waits_the_time_lock() {
         let es = vec![
             genesis(),
             rule(10, 2, "app:snapchat", "set", 168),
@@ -1018,8 +1019,8 @@ mod tests {
             // Asked with only the 2-hour lock.
             ev("a", 4, 20, Kind::Loosen { key: "keep:app:snapchat".into(), value: 0, ready: 20 + 2 * H }),
         ];
-        assert!(fold(&es, 20 + 3 * H).settings.keep.contains("app:snapchat"));
-        assert!(fold(&es, 20 + 168 * H).settings.keep.is_empty());
+        assert!(fold(&es, 20 + H).settings.keep.contains("app:snapchat"));
+        assert!(fold(&es, 20 + 2 * H).settings.keep.is_empty());
         assert!(Target::parse("keep:site:Example.com") == Some(Target::Keep("site:example.com".into())));
     }
 

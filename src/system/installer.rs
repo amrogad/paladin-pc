@@ -145,6 +145,22 @@ pub fn inspect(path: &Path) -> Result<FileInfo> {
     })
 }
 
+/// The names the app block goes by: the file's own name, the name it was built as, and its product name.
+pub fn app_names(path: &Path) -> Result<Vec<String>> {
+    local_path(path)?;
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+        bail!("Only programs (.exe) can be allowed.");
+    }
+    if !path.is_file() {
+        bail!("That file isn't there anymore.");
+    }
+    let p = system::ps_escape(&path.display().to_string());
+    let out = system::ps(&format!("$v = (Get-Item -LiteralPath '{p}').VersionInfo; [string]$v.OriginalFilename; [string]$v.ProductName"))?;
+    let mut names = vec![path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string()];
+    names.extend(out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from));
+    Ok(names)
+}
+
 fn held_dir() -> PathBuf {
     home().join("installs")
 }

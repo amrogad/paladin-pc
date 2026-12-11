@@ -34,15 +34,93 @@ pub fn rule_hours(s: &State, kind: &str, name: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// What to say when a rule says never, or None.
-fn never_by_rule(s: &State, kind: &str, name: &str) -> Option<String> {
-    (rule_hours(s, kind, name) >= paladin_core::rules::RULE_NEVER)
-        .then(|| format!("No. Your own rule says {name} never unblocks. Removing that rule waits 30 days."))
+/// On the PC nothing waits longer than the time lock, rules included (Amro, 2026-12-11: "blocking or allowing
+/// can't be longer than the default time lock, rules and all"). Adult sites stay never, by the two checkers.
+fn wait_for(s: &State) -> i64 {
+    s.delay()
 }
 
-/// The wait for unblocking this site or app: the time lock, or the person's own rule when that's longer.
-fn wait_for(s: &State, kind: &str, name: &str) -> i64 {
-    s.delay().max(rule_hours(s, kind, name) * 3600)
+/// Words too general to name one app: "browser" alone would open every browser Paladin blocks.
+const GENERAL_WORDS: [&str; 12] = ["browser", "internet", "secure", "privacy", "edition", "developer", "beta", "dev", "nightly", "canary", "explorer", "web"];
+
+/// What allowing `name` opens: the person's own app locks it matches, and the browsers Paladin blocks by
+/// program or product name ("brave" covers brave.exe, Brave and Brave Browser). Already allowed ones are left out.
+pub fn blocked_names(s: &State, name: &str) -> Vec<String> {
+    let lower = name.trim().trim_matches('"').to_ascii_lowercase();
+    let word = lower.trim_end_matches(".exe");
+    let exe = format!("{word}.exe");
+    let plain = !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |n: &str| {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(n)) && !s.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(n)) {
+            out.push(n.to_string());
+        }
+    };
+    for a in &s.locked_apps {
+        let a_lower = a.to_ascii_lowercase();
+        if a_lower == lower || (plain && a_lower == exe) {
+            add(a);
+        }
+    }
+    if lower.ends_with(".exe") || plain {
+        for b in system::BROWSERS.iter().filter(|b| **b == exe) {
+            add(b);
+        }
+    }
+    let general = GENERAL_WORDS.contains(&word);
+    for p in system::default_denied_products() {
+        let p_lower = p.to_ascii_lowercase();
+        let by_word = plain && !general && word.len() >= 3 && p_lower.split(' ').any(|w| w == word);
+        if p_lower == lower || by_word {
+            add(&p);
+        }
+    }
+    out
+}
+
+/// Asks to allow an app Paladin blocks: it waits the time lock, then runs normally.
+fn allow_app(s: &mut State, name: &str, now: i64) -> String {
+    let name = name.trim().trim_matches('"');
+    let names = blocked_names(s, name);
+    if names.is_empty() {
+        return if s.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(name)) {
+            format!("{name} is already allowed.")
+        } else {
+            format!("{name} isn't blocked by Paladin, so it runs already.")
+        };
+    }
+    waiting(s.request(Kind::App, &names.join(" | "), wait_for(s), now), now)
+}
+
+/// Whether app blocks really change: not in tests or a dry run, which must never touch this PC's own blocks.
+fn live() -> bool {
+    !cfg!(test) && std::env::var_os("PALADIN_DRY").is_none()
+}
+
+/// Takes names off the allow list, so Paladin blocks them again. Stricter, so at once.
+fn disallow_app(s: &mut State, name: &str) -> Result<Option<String>> {
+    let lower = name.trim().to_ascii_lowercase();
+    let word = lower.trim_end_matches(".exe").to_string();
+    let gone: Vec<String> = s
+        .allowed_apps
+        .iter()
+        .filter(|a| {
+            let a = a.to_ascii_lowercase();
+            a == lower || a.trim_end_matches(".exe") == word || a.split(' ').any(|w| w == word)
+        })
+        .cloned()
+        .collect();
+    if gone.is_empty() {
+        return Ok(None);
+    }
+    s.allowed_apps.retain(|a| !gone.contains(a));
+    if live() && s.settings.block_browsers && !s.protection_off(crate::clock::now()) {
+        for n in gone.iter().filter(|n| system::BROWSERS.contains(&n.to_ascii_lowercase().as_str())) {
+            system::ifeo_block(&n.to_ascii_lowercase())?;
+        }
+        apply_app_locks(s)?;
+    }
+    Ok(Some(format!("{} is blocked again.", gone.join(", "))))
 }
 
 /// Set when the shared rules (passes, time lock, pause) couldn't be opened at start.
@@ -73,6 +151,8 @@ pub enum Job {
     Retire { request: Option<crate::service::state::Request> },
     /// Reading an installer's signature and fingerprint, which can take a while on a big file.
     FileCheck { path: String },
+    /// "Allow this app" on a program's right-click menu: its names are read, then the request waits.
+    AllowFile { path: String },
     /// `request` is the waited-out request behind it, put back if winget fails so the wait isn't lost.
     Winget { verb: &'static str, id: String, request: Option<crate::service::state::Request> },
     /// An installer file the person picked in the "Install this file?" window: copied and hashed, then it waits.
@@ -126,6 +206,7 @@ pub fn run_job(job: Job, state: &std::sync::Mutex<State>, now: i64) -> String {
                 Err(e) => serde_json::json!({ "error": format!("{e:#}") }).to_string(),
             })
         }
+        Job::AllowFile { path } => allow_file(&path, state, now),
         Job::RunFile { request } => {
             let r = crate::system::installer::run_held(&request.hash, &request.arg);
             if r.is_err() && !r.as_ref().err().is_some_and(|e| e.to_string().contains("Ask again")) {
@@ -146,6 +227,26 @@ pub fn run_job(job: Job, state: &std::sync::Mutex<State>, now: i64) -> String {
         }
     };
     r.unwrap_or_else(|e| format!("That didn't work: {e:#}"))
+}
+
+fn allow_file(path: &str, state: &std::sync::Mutex<State>, now: i64) -> Result<String> {
+    let path = std::path::Path::new(path);
+    let names = crate::system::installer::app_names(path)?;
+    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+    let mut found: Vec<String> = Vec::new();
+    for n in names.iter().flat_map(|n| blocked_names(&s, n)) {
+        if !found.iter().any(|f| f.eq_ignore_ascii_case(&n)) {
+            found.push(n);
+        }
+    }
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("This app");
+    if found.is_empty() {
+        return Ok(format!("{file} isn't blocked by Paladin, so it runs already."));
+    }
+    let wait = wait_for(&s);
+    let msg = waiting(s.request(Kind::App, &found.join(" | "), wait, now), now);
+    s.save()?;
+    Ok(if wait == 0 { format!("{file} can run within a minute.") } else { msg })
 }
 
 fn hold_file(path: &str, state: &std::sync::Mutex<State>, now: i64) -> Result<String> {
@@ -193,10 +294,10 @@ paladin unblock <site>         unblock a site (adult: never; VPN/proxy: waits)
 paladin allow-now <site>       work exception from an admin window: no wait, adult still never
 paladin block-word <word>      block any address with this word
 paladin lock-app <name.exe>    stop an app from running (or a product name in quotes)
-paladin unlock-app <name>      let a locked app run again (waits)
+paladin allow <site or app>    allow a site (exact name) or an app Paladin blocks (waits the time lock; adult sites never)
+paladin disallow <site or app> take it off the allow list (at once)
 paladin apps                   list locked apps
-paladin rule app|site <name> <wait>  your own rule: unblocking waits 36 (hours), 7d (up to 30d) or never
-paladin rule app|site <name> off     remove a rule (waits as long as the rule, or the time lock)
+paladin rule app|site <name> off     remove one of your rules (waits the time lock)
 paladin rules                  list your own rules
 paladin search <words>         find an app in winget
 paladin install <winget-id>    install an app as admin (VPN-type apps wait)
@@ -291,6 +392,9 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
     if matches!(cmd, "pass" | "keep") || (cmd == "set" && pass_setting(arg)) {
         return Ok(NO_PASSES.into());
     }
+    if cmd == "rule" && !arg.split_whitespace().nth(2).is_some_and(|w| w.eq_ignore_ascii_case("off")) {
+        return Ok("On the PC nothing waits longer than the time lock, so there are no new rules. Block the app or site instead: unblocking it waits the time lock.".into());
+    }
     // Before settling in, this PC switches off and on by itself at once, without touching the shared rules.
     if !ctx.state.settled && (cmd == "pause" || (cmd == "resume" && ctx.state.pc_paused)) {
         let s = &mut *ctx.state;
@@ -358,8 +462,7 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
             // from an administrator window. Adult sites still never pass.
             let host = host_arg(arg)?;
             if rule_hours(s, "site", &host) > 0 {
-                return Ok(never_by_rule(s, "site", &host)
-                    .unwrap_or_else(|| format!("Your own rule for {host} says it waits, so it can't be a work exception. Use 'paladin unblock {host}'.")));
+                return Ok(format!("Your own rule for {host} says it waits, so it can't be a work exception. Use 'paladin unblock {host}'."));
             }
             if !ctx.elevated {
                 return Ok("A work exception has to come from an administrator window. Otherwise use 'paladin unblock', which waits.".into());
@@ -384,15 +487,35 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
             format!("Any site or address with '{w}' in it is now blocked.")
         }
         "lock-app" => lock_app(s, arg)?,
-        "unlock-app" => {
-            let name = arg.trim().to_string();
-            if !s.locked_apps.iter().any(|a| a.eq_ignore_ascii_case(&name)) {
-                return Ok(format!("{name} isn't on Paladin's own list. Browsers are always locked."));
+        "unlock-app" | "allow-app" => allow_app(s, arg, now),
+        // One box for both: a name with a dot that isn't a program is a site.
+        "allow" => {
+            let a = arg.trim().to_ascii_lowercase();
+            if a.contains('.') && !a.contains(' ') && !a.ends_with(".exe") {
+                let host = host_arg(arg)?;
+                let msg = unblock(s, &host, false, now)?;
+                remember_unblock(s, ctx.shared, &host, &msg);
+                msg
+            } else {
+                allow_app(s, arg, now)
             }
-            if let Some(no) = never_by_rule(s, "app", &name) {
-                return Ok(no);
+        }
+        "disallow" => {
+            let a = arg.trim().to_ascii_lowercase();
+            if let Some(msg) = disallow_app(s, &a)? {
+                msg
+            } else if s.allowed_sites.iter().any(|x| *x == a) {
+                agh()?.drop_allow(&a)?;
+                s.allowed_sites.retain(|x| *x != a);
+                ctx.shared.set_rules(&s.words, &s.allowed_sites);
+                format!("{a} is off the allow list. Paladin's filter checks it again.")
+            } else {
+                format!("{a} isn't on the allow list.")
             }
-            waiting(s.request(Kind::App, &name, wait_for(s, "app", &name), now), now)
+        }
+        "allow-file" => {
+            ctx.job = Some(Job::AllowFile { path: arg.trim().to_string() });
+            String::new()
         }
         "apps" => {
             let mut lines = vec![format!("Browsers other than Edge: always locked ({} names).", system::BROWSERS.len())];
@@ -472,12 +595,11 @@ fn run(ctx: &mut Ctx, cmd: &str, arg: &str) -> Result<String> {
                 _ => {
                     let on = |b: bool| if b { "on" } else { "off" };
                     format!(
-                        "Settings now: delay-minutes {}, dns-filter {}, keyword-filter {}, block-browsers {}, listed-never {}. Use 'paladin set <setting> <value>'.",
+                        "Settings now: delay-minutes {}, dns-filter {}, keyword-filter {}, block-browsers {}. Use 'paladin set <setting> <value>'.",
                         s.settings.delay_minutes,
                         on(s.settings.dns_filter),
                         on(s.settings.keyword_filter),
-                        on(s.settings.block_browsers),
-                        on(s.settings.listed_never)
+                        on(s.settings.block_browsers)
                     )
                 }
             }
@@ -700,8 +822,6 @@ fn request_title(what: &str) -> String {
         "Filter page addresses"
     } else if w.contains("block-browsers") {
         "One browser only"
-    } else if w.contains("listed-never") {
-        "Never unblock listed sites"
     } else {
         return what.to_string();
     };
@@ -769,15 +889,16 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> St
         "dns_services": crate::filter::upstreams::SERVICES.iter().map(|x| serde_json::json!({ "id": x.id, "name": x.name, "note": x.note })).collect::<Vec<_>>(),
         "keyword_filter": s.settings.keyword_filter,
         "block_browsers": s.settings.block_browsers,
-        "listed_never": s.settings.listed_never,
+        "allowed": s.allowed_sites.iter().map(|h| serde_json::json!({ "kind": "site", "name": h }))
+            .chain(s.allowed_apps.iter().map(|a| serde_json::json!({ "kind": "app", "name": a }))).collect::<Vec<_>>(),
         "delay_minutes": s.settings.delay_minutes,
         "settled": s.settled,
         "reset": local_text(view.map(|v| v.next_week_start(now)).unwrap_or_else(|| clock::next_week_start(now))),
         "problems": crate::service::tick::problems(&crate::service::tick::health(), s, now),
         "requests": requests,
-        "rules": s.custom_rules.iter().map(|(r, h)| {
+        "rules": s.custom_rules.keys().map(|r| {
             let (kind, name) = r.split_once(':').unwrap_or(("app", r));
-            serde_json::json!({ "kind": kind, "name": name, "wait": paladin_core::rules::wait_text(*h), "keep": s.kept_rules.contains(r) })
+            serde_json::json!({ "kind": kind, "name": name })
         }).collect::<Vec<_>>(),
     })
     .to_string()
@@ -808,19 +929,13 @@ fn unblock(s: &mut State, host: &str, matured: bool, now: i64) -> Result<String>
     if matured && verdict == Verdict::Unknown {
         anyhow::bail!("couldn't reach the adult checkers, so {host} stays blocked for now. The request is kept; try again when you're online");
     }
-    if let Some(no) = never_by_rule(s, "site", host) {
-        return Ok(no);
-    }
     let agh = agh()?;
     let hits = agh.hits(host)?;
-    if s.settings.listed_never && hits.adult_list {
-        return Ok(format!("No. {host} is on Paladin's adult list, and your rules say listed sites are never unblocked."));
-    }
     if !matured {
         let ruled = rule_hours(s, "site", host) > 0;
         let why = unblock_wait_reason(verdict, &hits).or(ruled.then_some("Your own rule for this site says it waits."));
         if let Some(why) = why {
-            return Ok(format!("{why} {}", waiting(s.request(Kind::Unblock, host, wait_for(s, "site", host), now), now)));
+            return Ok(format!("{why} {}", waiting(s.request(Kind::Unblock, host, wait_for(s), now), now)));
         }
     }
     // Only this exact name opens, even after a wait: allowing every subdomain would open adult ones too.
@@ -1083,8 +1198,9 @@ fn rule_app_names(name: &str) -> Vec<String> {
 
 /// Exe names go into the quick name block and the App Control policy; other names are product names.
 pub fn apply_app_locks(s: &State) -> Result<()> {
-    let mut names: Vec<String> = system::BROWSERS.iter().map(|b| b.to_string()).collect();
-    let mut products = system::default_denied_products();
+    let allowed = |n: &String| !s.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(n));
+    let mut names: Vec<String> = system::BROWSERS.iter().map(|b| b.to_string()).filter(allowed).collect();
+    let mut products: Vec<String> = system::default_denied_products().into_iter().filter(allowed).collect();
     for app in &s.locked_apps {
         if app.to_ascii_lowercase().ends_with(".exe") {
             names.push(app.to_ascii_lowercase());
@@ -1166,28 +1282,6 @@ fn lock(s: &mut State, caller: Option<&str>, now: i64) -> Result<String> {
     ))
 }
 
-/// A rule made after an unblock or unlock request still holds: the request waits the rule from when it was
-/// asked, and a never rule drops it. Returns what to say, or None when the request may run.
-fn held_by_rule(s: &mut State, r: &crate::service::state::Request, now: i64) -> Option<String> {
-    let kind = match r.kind {
-        Kind::Unblock => "site",
-        Kind::App => "app",
-        _ => return None,
-    };
-    if let Some(no) = never_by_rule(s, kind, &r.arg) {
-        s.take(r.id);
-        return Some(no);
-    }
-    let wait = wait_for(s, kind, &r.arg);
-    if r.created + wait <= now {
-        return None;
-    }
-    if let Some(x) = s.requests.iter_mut().find(|x| x.id == r.id) {
-        x.wait = x.wait.max(wait);
-    }
-    Some(format!("Not yet: your own rule for {} makes it wait longer. Ready in {}.", r.arg, left(r.created + wait - now)))
-}
-
 fn go(ctx: &mut Ctx, arg: &str) -> Result<String> {
     let now = ctx.now;
     let s = &mut *ctx.state;
@@ -1197,9 +1291,6 @@ fn go(ctx: &mut Ctx, arg: &str) -> Result<String> {
     };
     if r.kind == Kind::Admin {
         return Ok("Use 'paladin admin reveal' for that one.".into());
-    }
-    if let Some(msg) = held_by_rule(s, &r, now) {
-        return Ok(msg);
     }
     if r.ready_at() > now {
         return Ok(format!("Not yet. Ready in {}.", left(r.ready_at() - now)));
@@ -1231,16 +1322,31 @@ fn run_matured(ctx: &mut Ctx, r: &crate::service::state::Request) -> Result<Stri
             String::new()
         }
         Kind::App => {
-            s.locked_apps.retain(|a| !a.eq_ignore_ascii_case(&r.arg));
-            // Unlocked after the wait, it's no longer the rule's: a later lock by hand stays when the rule goes.
-            s.rule_locked_apps.retain(|a| !a.eq_ignore_ascii_case(&r.arg));
-            // During a pass the name blocks were saved to come back afterwards; this one mustn't.
-            s.off_ifeo.retain(|n| !n.eq_ignore_ascii_case(&r.arg));
-            if r.arg.to_ascii_lowercase().ends_with(".exe") && !system::BROWSERS.contains(&r.arg.to_ascii_lowercase().as_str()) {
-                system::ifeo_unblock(&r.arg.to_ascii_lowercase())?;
+            let names: Vec<String> = r.arg.split(" | ").map(str::trim).filter(|n| !n.is_empty()).map(String::from).collect();
+            for name in &names {
+                let mine = s.locked_apps.iter().any(|a| a.eq_ignore_ascii_case(name));
+                s.locked_apps.retain(|a| !a.eq_ignore_ascii_case(name));
+                // Unlocked after the wait, it's no longer the rule's: a later lock by hand stays when the rule goes.
+                s.rule_locked_apps.retain(|a| !a.eq_ignore_ascii_case(name));
+                // Saved name blocks from before a pause mustn't bring this one back.
+                s.off_ifeo.retain(|n| !n.eq_ignore_ascii_case(name));
+                // One Paladin blocks by default (a browser) goes on the allow list; a lock of the person's own just goes.
+                let default = system::BROWSERS.contains(&name.to_ascii_lowercase().as_str())
+                    || system::default_denied_products().iter().any(|p| p.eq_ignore_ascii_case(name));
+                if default && !mine && !s.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(name)) {
+                    s.allowed_apps.push(name.clone());
+                }
+                if live() && name.to_ascii_lowercase().ends_with(".exe") {
+                    system::ifeo_unblock(&name.to_ascii_lowercase())?;
+                }
             }
-            apply_app_locks(s)?;
-            format!("{} can run again.", r.arg)
+            if !s.settings.block_browsers {
+                // Browsers are allowed anyway: the next round puts in the person's own locks only.
+                s.browsers_off_applied = false;
+            } else if live() && !s.protection_off(now) {
+                apply_app_locks(s)?;
+            }
+            format!("{} can run now.", names.join(", "))
         }
         Kind::Pause => {
             s.paused = true;
@@ -1423,37 +1529,38 @@ mod tests {
         assert_eq!(rule_hours(&s, "site", "notexample.com"), 0);
         assert_eq!(rule_hours(&s, "site", "snapchat"), 0);
         assert_eq!(rule_hours(&s, "app", "Snapchat.exe"), 48);
-        assert_eq!(wait_for(&s, "site", "a.example.com"), 168 * 3600);
-        // The time lock stays the floor.
-        s.settings.delay_minutes = 200 * 60;
-        assert_eq!(wait_for(&s, "site", "example.com"), 200 * 3600);
-        assert!(never_by_rule(&s, "site", "x.bad.net").is_some());
-        assert!(never_by_rule(&s, "site", "example.com").is_none());
+        // Nothing waits longer than the time lock, a rule's own wait included.
+        s.settings.delay_minutes = 120;
+        assert_eq!(wait_for(&s), 2 * 3600);
     }
 
     #[test]
-    fn unlocking_an_app_waits_its_rule_and_a_later_rule_still_holds() {
+    fn allowing_an_app_waits_the_lock_and_removing_it_is_instant() {
         let mut state = State::default();
         state.settled = true;
-        state.locked_apps = vec!["game.exe".into(), "snapchat.exe".into(), "bad.exe".into()];
-        state.custom_rules.insert("app:snapchat".into(), 168);
-        state.custom_rules.insert("app:bad".into(), paladin_core::rules::RULE_NEVER);
+        state.settings.delay_minutes = 120;
+        state.locked_apps = vec!["game.exe".into()];
+        state.custom_rules.insert("app:game".into(), paladin_core::rules::RULE_NEVER);
         let shared = Shared::new(&[]);
         let now = 1_800_000_000;
         let mut ctx = Ctx { state: &mut state, group: None, shared: &shared, caller: None, elevated: false, caller_exe: None, now, job: None };
-        assert!(handle(&mut ctx, "unlock-app", "snapchat.exe").contains("Ready in 7d"));
-        assert!(handle(&mut ctx, "unlock-app", "bad.exe").starts_with("No. Your own rule"));
-        // game.exe waits the 2-hour lock, then a week rule arrives from the phone before 'go'.
-        handle(&mut ctx, "unlock-app", "game.exe");
-        let id = ctx.state.requests.iter().find(|r| r.arg == "game.exe").unwrap().id;
-        ctx.state.custom_rules.insert("app:game".into(), 168);
+        // A never rule from before waits the lock like the rest.
+        assert!(handle(&mut ctx, "allow", "game.exe").contains("Ready in 2h"));
+        assert!(handle(&mut ctx, "allow", "brave").contains("Ready in 2h"));
+        assert_eq!(ctx.state.requests.last().unwrap().arg, "brave.exe | Brave Browser | Brave");
+        assert!(handle(&mut ctx, "allow", "browser").contains("isn't blocked"));
+        assert!(handle(&mut ctx, "allow", "notepad++").contains("isn't blocked"));
+        assert!(handle(&mut ctx, "rule", "app snapchat 7d").starts_with("On the PC nothing waits longer"));
         ctx.now += 3 * 3600;
-        assert!(handle(&mut ctx, "go", &id.to_string()).starts_with("Not yet: your own rule"));
-        assert_eq!(ctx.state.requests.iter().find(|r| r.id == id).unwrap().wait, 168 * 3600);
-        // A never rule drops the request.
-        ctx.state.custom_rules.insert("app:game".into(), paladin_core::rules::RULE_NEVER);
-        assert!(handle(&mut ctx, "go", &id.to_string()).starts_with("No. Your own rule"));
-        assert!(!ctx.state.requests.iter().any(|r| r.id == id));
+        let ids: Vec<u32> = ctx.state.requests.iter().map(|r| r.id).collect();
+        for id in ids {
+            handle(&mut ctx, "go", &id.to_string());
+        }
+        assert!(ctx.state.locked_apps.is_empty());
+        assert_eq!(ctx.state.allowed_apps, vec!["brave.exe".to_string(), "Brave Browser".into(), "Brave".into()]);
+        assert!(blocked_names(ctx.state, "brave").is_empty());
+        assert_eq!(handle(&mut ctx, "disallow", "brave"), "brave.exe, Brave Browser, Brave is blocked again.");
+        assert!(ctx.state.allowed_apps.is_empty());
     }
 
     #[test]

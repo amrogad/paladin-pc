@@ -520,6 +520,7 @@ fn ensure_ifeo(s: &State) -> Result<bool> {
     let wanted = system::BROWSERS
         .iter()
         .map(|b| b.to_string())
+        .filter(|b| !s.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(b)))
         .chain(s.locked_apps.iter().filter(|a| a.to_ascii_lowercase().ends_with(".exe")).map(|a| a.to_ascii_lowercase()));
     for name in wanted {
         if !current.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
