@@ -408,6 +408,7 @@ pub fn retire(s: &mut State) -> Result<String> {
         ))
         .map(|_| ()),
     );
+    try_step("Windows Sandbox and WSL limits", system::vm_lock(false, &[]).map(|_| ()));
     let restored = system::restore_dns();
     let all_restored = restored.as_ref().is_ok_and(|f| f.is_empty());
     try_step(

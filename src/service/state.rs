@@ -261,6 +261,8 @@ pub struct State {
     pub history_cleared: bool,
     /// App Control was rebuilt with only the person's own app locks while the browser block is off.
     pub browsers_off_applied: bool,
+    /// Windows Sandbox's internet and WSL's way around the filter are closed (`system::vm_lock`).
+    pub vm_locked: bool,
     /// When Paladin started emptying uBlock's filter list; 0 once Edge has restarted and it's done.
     pub ublock_clear_since: i64,
 }

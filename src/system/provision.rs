@@ -17,7 +17,7 @@ use crate::service::tick::log;
 const AGH_DIR: &str = r"C:\Program Files\AdGuardHome";
 /// Public resolvers that answer DNS over HTTPS by address (no name lookup to stop). An app or a browser
 /// setting pointed at one of these would skip the filter, so HTTPS to them is blocked.
-const DOH_ADDRESSES: &[&str] = &[
+pub const DOH_ADDRESSES: &[&str] = &[
     "1.1.1.1", "1.0.0.1", "1.1.1.2", "1.0.0.2", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "9.9.9.10",
     "149.112.112.10", "94.140.14.14", "94.140.15.15", "94.140.14.140", "94.140.14.141", "208.67.222.222",
     "208.67.220.220", "76.76.2.0", "76.76.10.0", "194.242.2.2", "2606:4700:4700::1111", "2606:4700:4700::1001",

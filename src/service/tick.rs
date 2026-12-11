@@ -27,6 +27,7 @@ pub fn log(msg: &str) {
 const RECHECK: i64 = 600;
 static ADMIN_CHECKED: AtomicI64 = AtomicI64::new(0);
 static SETUP_CHECKED: AtomicI64 = AtomicI64::new(0);
+static VM_CHECKED: AtomicI64 = AtomicI64::new(0);
 static EXIT_CHECKED: AtomicI64 = AtomicI64::new(0);
 static PAUSE_ADMIN_GIVEN: AtomicBool = AtomicBool::new(false);
 static DNS_SEEN: Mutex<(String, i64)> = Mutex::new((String::new(), 0));
@@ -289,8 +290,19 @@ fn tick_inner(s: &mut State, shared: &Shared, now: i64, h: &mut Health) {
         return;
     }
     {
-        step("everything back on", switch_on(s));
+        let back_on = switch_on(s);
+        if matches!(back_on, Ok(true)) {
+            VM_CHECKED.store(0, Ordering::Relaxed);
+        }
+        step("everything back on", back_on);
         step("pass-only site blocks taken out", system::pass_hosts(&[]));
+        // Checked every 10 minutes, and at once after a resume. Marked first, so a half-done try is still
+        // taken away by a pause.
+        if now - VM_CHECKED.load(Ordering::Relaxed) >= RECHECK {
+            VM_CHECKED.store(now, Ordering::Relaxed);
+            s.vm_locked = true;
+            step("Windows Sandbox and WSL kept inside the filter", system::vm_lock(true, crate::system::provision::DOH_ADDRESSES));
+        }
         // The parts first-start setup made (the DNS filter, its lists, the firewall rules) are checked again
         // every 10 minutes, so a failed download or a deleted rule doesn't stay broken.
         if now - SETUP_CHECKED.load(Ordering::Relaxed) >= RECHECK {
@@ -429,6 +441,12 @@ fn switch_off(s: &mut State) -> Result<bool> {
     }
     if let Err(e) = system::dns_firewall(false) {
         errors.push(format!("{e:#}"));
+    }
+    if s.vm_locked {
+        match system::vm_lock(false, &[]) {
+            Ok(_) => s.vm_locked = false,
+            Err(e) => errors.push(format!("{e:#}")),
+        }
     }
     if first {
         system::refresh_browser_policy();

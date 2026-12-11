@@ -521,6 +521,70 @@ pub fn dns_firewall(on: bool) -> Result<()> {
     Ok(())
 }
 
+// ---------- Windows Sandbox and WSL ----------
+
+/// Windows Sandbox and WSL each run their own system with their own network and browsers, out of reach of
+/// Paladin's browser block. While Paladin is on, Sandbox opens without internet, and WSL (kept, since work
+/// stacks run in it) can't reach DNS over HTTPS resolvers or VPN ports, or switch its firewall off.
+const SANDBOX_KEY: &str = r"SOFTWARE\Policies\Microsoft\Windows\Sandbox";
+const WSL_KEY: &str = r"SOFTWARE\Policies\WSL";
+/// The .wslconfig settings that could switch the WSL firewall off or move WSL to a network it doesn't cover.
+const WSL_LOCKED: [&str; 2] = ["AllowFirewallUserSetting", "AllowNetworkingModeUserSetting"];
+pub const WSL_RULES: [&str; 4] = ["paladin-wsl-doh-TCP", "paladin-wsl-doh-UDP", "paladin-wsl-vpn-TCP", "paladin-wsl-vpn-UDP"];
+
+/// Puts that in place (`on`) or takes it all away. Returns true when something changed.
+pub fn vm_lock(on: bool, doh: &[&str]) -> Result<bool> {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let mut changed = false;
+    for (path, names) in [(SANDBOX_KEY, &["AllowNetworking"][..]), (WSL_KEY, &WSL_LOCKED[..])] {
+        if on {
+            let (key, _) = hklm.create_subkey(path)?;
+            for name in names {
+                if key.get_value::<u32, _>(name).ok() != Some(0) {
+                    key.set_value(name, &0u32)?;
+                    changed = true;
+                }
+            }
+        } else if let Ok(key) = hklm.open_subkey_with_flags(path, KEY_ALL_ACCESS) {
+            for name in names {
+                if key.get_value::<u32, _>(name).is_ok() {
+                    key.delete_value(name)?;
+                    changed = true;
+                }
+            }
+        }
+    }
+    let script = if on {
+        let doh = doh.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(",");
+        format!(
+            r#"
+if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {{
+    $doh = @({doh})
+    $want = @(
+        @{{ n = 'paladin-wsl-doh-TCP'; p = 'TCP'; ports = @(443, 853); a = $doh; d = 'DNS over HTTPS' }},
+        @{{ n = 'paladin-wsl-doh-UDP'; p = 'UDP'; ports = @(443, 853); a = $doh; d = 'DNS over HTTPS' }},
+        @{{ n = 'paladin-wsl-vpn-TCP'; p = 'TCP'; ports = @(1194, 1723); a = $null; d = 'VPN ports' }},
+        @{{ n = 'paladin-wsl-vpn-UDP'; p = 'UDP'; ports = @(500, 1194, 1701, 4500, 51820); a = $null; d = 'VPN ports' }}
+    )
+    foreach ($r in $want) {{
+        if (Get-NetFirewallHyperVRule -Name $r.n -ErrorAction SilentlyContinue) {{ continue }}
+        $rule = @{{ Name = $r.n; DisplayName = "Paladin: WSL can't reach $($r.d) ($($r.p))"; Direction = 'Outbound'; VMCreatorId = '{{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}}'; Protocol = $r.p; RemotePorts = $r.ports; Action = 'Block' }}
+        if ($r.a) {{ $rule.RemoteAddresses = $r.a }}
+        New-NetFirewallHyperVRule @rule | Out-Null
+        'changed'
+    }}
+}}
+"#
+        )
+    } else {
+        format!(
+            "if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {{ $r = Get-NetFirewallHyperVRule -Name {} -ErrorAction SilentlyContinue; if ($r) {{ $r | Remove-NetFirewallHyperVRule; 'changed' }} }}",
+            WSL_RULES.map(quote).join(",")
+        )
+    };
+    Ok(ps(&script)?.contains("changed") || changed)
+}
+
 // ---------- App Control (browser block by file and product name) ----------
 
 pub fn app_control_active_path() -> PathBuf {
