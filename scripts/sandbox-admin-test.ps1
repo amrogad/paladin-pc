@@ -125,6 +125,34 @@ Check "the service answers" {
     @($false, "no answer in 2 minutes: $s")
 }
 
+# ---- the 2026-12-11 changes: no passes, no DNS setting, the allow list, right-click, Sandbox and WSL ----
+$menu = "HKLM:\Software\Classes\SystemFileAssociations"
+Check "the right-click Paladin menu: Allow this app and Run as admin on programs, Run as admin on .msi" {
+    $ok = (Test-Path "$menu\.exe\shell\Paladin\shell\1allow\command") -and (Test-Path "$menu\.exe\shell\Paladin\shell\2admin\command") -and
+        (Test-Path "$menu\.msi\shell\Paladin\shell\2admin\command") -and -not (Test-Path "$menu\.msi\shell\Paladin\shell\1allow") -and
+        -not (Test-Path "$menu\.exe\shell\PaladinInstall")
+    @($ok, (Get-ItemProperty "$menu\.exe\shell\Paladin\shell\1allow\command").'(default)')
+}
+Check "there are no passes" { $m = Paladin pass; @(($m -match "no passes"), $m) }
+Check "there's no DNS setting" { $m = Paladin dns-service cloudflare; @(($m -match "^Unknown command"), ($m -split "`n")[0]) }
+Check "no new rule can wait longer than the time lock" { $m = AsTester "rule app snapchat 7d"; @(($m -match "nothing waits longer"), $m) }
+Check "before settling in, allowing a browser is at once, and taking it back too" {
+    $a = AsTester "allow firefox"
+    $j = Paladin status-json | ConvertFrom-Json
+    $b = AsTester "disallow firefox"
+    @((($a -match "can run now") -and (@($j.allowed | Where-Object { $_.name -eq "firefox.exe" }).Count -eq 1) -and ($b -match "blocked again")), "$a / $b")
+}
+Check "while on, Windows Sandbox gets no internet and WSL can't switch its firewall off" {
+    for ($i = 0; $i -lt 90; $i++) {
+        $sb = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Sandbox" -ErrorAction SilentlyContinue).AllowNetworking
+        $wsl = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\WSL" -ErrorAction SilentlyContinue).AllowFirewallUserSetting
+        if (($sb -eq 0) -and ($wsl -eq 0)) { break }
+        Start-Sleep 2
+    }
+    $rules = if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) { (Get-NetFirewallHyperVRule -Name "paladin-wsl-*" -ErrorAction SilentlyContinue).Name -join "," } else { "no Hyper-V firewall here" }
+    @((($sb -eq 0) -and ($wsl -eq 0)), "sandbox networking $sb, wsl firewall setting $wsl, rules: $rules")
+}
+
 # ---- fancontrol ----
 $fc = Join-Path ${env:ProgramFiles(x86)} "FanControl"
 Check "no FanControl: nothing is registered" {
@@ -287,6 +315,8 @@ Check "settled starts the waits, and can't be undone" {
     $b = AsTester "settled"
     @((($a -match "^Settled in") -and ($b -match "^Already")), "$a / $b")
 }
+Check "settled in, allowing a browser waits the time lock" { $m = AsTester "allow brave"; @(($m -match "Ready in"), $m) }
+Check "settled in, removing Paladin waits for a pause" { $m = Paladin retire; @(($m -match "paused"), $m) }
 
 # ---- admin-run ----
 Check "a long command is refused" { $m = Paladin admin-run ("x" * 2100); @(($m -match "longer than one command"), $m.Substring(0, [Math]::Min(120, $m.Length))) }

@@ -11,15 +11,15 @@ It's free and works offline. There's no account and no server, and Paladin never
 > **Beta.** Paladin works and its author uses it every day, but it hasn't been tested on many PCs yet. Expect rough edges, and please [report what you find](https://github.com/amrogad/paladin-pc/issues/new/choose). Looking for the phone app? It's [Paladin for Android](https://github.com/amrogad/paladin).
 
 <p>
-  <img src="docs/screenshots/pc-rules.png" width="420" alt="The Rules page: filters, the time lock and passes">
-  <img src="docs/screenshots/pc-sites.png" width="420" alt="Sites and apps: block or unblock a site, search for an app to install">
+  <img src="docs/screenshots/pc-rules.png" width="420" alt="The Rules page: filters and the time lock">
+  <img src="docs/screenshots/pc-sites.png" width="420" alt="Sites and apps: block an app or site">
 </p>
 
 ## Install
 
 1. Download `paladin-setup.exe` from the [latest release](https://github.com/amrogad/paladin-pc/releases/latest).
 2. Open it. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway** (see [Is it safe?](#is-it-safe) for why it says that).
-3. Say yes to the admin prompt and press **Install**. Paladin opens and walks you through the rest.
+3. Say yes to the admin prompt. Setup shows how Paladin works, asks for your time lock and which other browsers to keep, then installs. Paladin opens to make your account a standard user.
 
 You need Windows 10 or 11 and an administrator account to install.
 
@@ -27,29 +27,28 @@ You need Windows 10 or 11 and an administrator account to install.
 
 Until you press **Start my time lock** on the Rules page, nothing waits. Use these days to find what Paladin gets in the way of (an app you need, a site that's wrongly blocked) and fix it right away. Adult sites stay blocked the whole time. When everything works, start the lock. That can't be undone.
 
-**Finish setup** then turns your account into a standard user. Paladin keeps a hidden admin account and does admin jobs for you: installing apps, running admin commands, and so on. Some run at once, the rest wait the lock. You can always ask for the admin password; it comes out after the lock.
+Your account becomes a standard user when Paladin first opens. Paladin keeps a hidden admin account and does admin jobs for you, like updates. Installing an app or running one as admin waits the lock. You can always ask for the admin password; it comes out after the lock.
 
 ## What it does
 
-- Blocks adult sites in every app, using a filter that runs on your own PC.
-- Lets you pick the DNS service behind that filter: Quad9, or one of four family filters (CleanBrowsing, DNS4EU, Cloudflare, AdGuard) as a second layer. Switching applies at once, so if one stops working you move to another.
+- Blocks adult sites in every app, using a filter that runs on your own PC. It looks up the sites it lets through with Quad9.
 - Filters searches in Edge. Adult searches, NSFW posts on Reddit and adult-content settings on a few social sites stay closed. Other sites pass through untouched.
-- Keeps one browser. Other browsers can't run, because they could go around the filter. Edge is the way onto the web.
-- Your own rules. Block any app or site, and choose how long unblocking it waits: a day, a week, up to 30 days, or never.
-- Installs apps for you. Search for an app in Paladin and it installs at once. An installer file you downloaded waits the lock, then Paladin installs that exact file. VPNs, proxies and other browsers wait too.
+- Keeps one browser. Other browsers can't run, because they could go around the filter. Edge is the way onto the web, unless you allow another one.
+- Blocks any app or site you add, at once. Unblocking it waits the time lock, and nothing on the PC waits longer than that.
+- An allow list. Allow a site by its exact name, or an app Paladin blocks, like another browser. Adding waits the lock; taking one off applies at once.
+- A right-click menu. Right-click a program, then Paladin: **Allow this app**, or **Run as admin** once. Both wait the lock, then Paladin runs the exact file you picked. `paladin install <winget-id>` installs from winget after the lock too.
+- Keeps Windows Sandbox off the internet while it's on, and stops WSL from reaching DNS-over-HTTPS servers or common VPN ports.
 - Locked notes. Seal away a text, like a password, that opens only after a wait you pick.
-- Optional passes. With a lock of 12 hours or more, you can give yourself a few passes a week. A pass turns everything off for a while and puts it all back after.
-- Syncs your PCs over home Wi-Fi, encrypted, with no server in between. (Syncing with the phone app isn't supported yet.)
-- Leaves cleanly. Pause Paladin, wait the lock, and it switches everything off and gives your admin rights back from your next sign-in. While paused, you can remove it from the app or from Apps & features.
+- Leaves cleanly. Pause Paladin, wait the lock, and it switches everything off and gives your admin rights back from your next sign-in. While paused, uninstall it from Windows Settings like any app.
 
 ## The time lock
 
 | Change | Applies |
 | --- | --- |
-| Block a site or app, add a rule, make the lock longer, switch DNS service | At once |
-| Unblock a flagged site, remove a rule, shorten the lock, install a VPN or browser | After the lock |
+| Block a site or app, make the lock longer, take something off the allow list | At once |
+| Unblock a site, allow an app, install an app, run one as admin, shorten the lock | After the lock |
 | Pause Paladin | After the lock, then everything turns off by itself, with a notification |
-| Remove Paladin | At once, but only while paused |
+| Uninstall Paladin | At once, but only while paused |
 | Unblock an adult site | Never |
 
 A new install starts with a 2-hour lock. You can raise it whenever you like, and that applies at once.
@@ -89,7 +88,8 @@ In Claude Code, run `claude mcp add paladin -- "C:\Program Files\Paladin\paladin
 
 ## Known limitations
 
-- Only Edge runs. That's a real cost if you depend on another browser.
+- Only Edge runs until you allow another browser, and only Edge gets every filter. An allowed browser still goes through the site filter.
+- WSL's Linux can still tunnel out over an allowed port (SSH or a VPN on port 443). Paladin blocks known DNS-over-HTTPS servers and VPN ports from it, not every tunnel.
 - For most apps the filter sees only a site's name, so an adult page on a site that isn't adult as a whole can get through. Block it with a rule, which applies at once, and [report it](https://github.com/amrogad/paladin-pc/issues/new/choose).
 - The beta doesn't update itself. Install the next version over the old one.
 - The setup file isn't code-signed yet (see above).
@@ -110,35 +110,33 @@ flowchart LR
   SVC[Rust service<br/>DNS filter, page filter,<br/>App Control, time lock]
   WIN[egui window + tray]
   CLI[paladin CLI / MCP]
-  CORE[(paladin-core<br/>shared rules, time lock,<br/>Wi-Fi sync)]
+  CORE[(paladin-core<br/>rules, time lock)]
   WIN -- named pipe --> SVC
   CLI -- named pipe --> SVC
   SVC --- CORE
-  CORE <-. encrypted LAN sync .-> OTHER[Another PC]
 ```
 
-Every rule change is an event in an append-only log, so two PCs that were apart end up with the same rules whatever order the events arrive in. Folding the log is where the time lock is enforced: a looser change is ready only after the lock that was in force when it was asked.
+Every rule change is an event in an append-only log. Folding the log is where the time lock is enforced: a looser change is ready only after the lock that was in force when it was asked.
 
 The design starts from one case: the owner, with full access to the PC, wants it off right now.
 
 - Clocks. Paladin's time runs from the last moment it trusted, counted on the uptime counter. Moving the clock forward ends no wait early, and moving it back can't make a new request look old.
 - Subdomains. Unblocking `example.com` opens only that exact name, never whatever adult subdomain sits under it.
-- Removing a rule waits as long as the rule itself, checked again when the request runs.
-- Another PC. Paired PCs share one rule log, so a looser change waits the same lock everywhere.
+- A copied file. Run as admin keeps its own copy of the file, checked by SHA-256, so swapping the file after asking runs nothing.
 
 | Part | Stack |
 | --- | --- |
-| Shared core | Rust, serde, ChaCha20-Poly1305 and SPAKE2 for pairing and sync |
+| Core | Rust, serde |
 | Service and CLI | Rust, tokio, hudsucker (page filter), AdGuard Home, Windows service APIs |
 | Window | Rust, egui / eframe, AccessKit for screen readers |
 
 ### Repository layout
 
 ```
-core/                 shared Rust library: rules, time lock, store, Wi-Fi sync
+core/                 Rust library: rules, time lock, store
 src/
   filter/             DNS filter, page filter, site rules, family-filter checks
-  service/            the Windows service: commands, rounds of checks, state, passes, IPC
+  service/            the Windows service: commands, rounds of checks, state, IPC
   system/             Windows integration: setup, provisioning, installers, secrets, updates
   partner/            the MCP server for an AI app
   bin/                paladin (service + CLI) and paladin-app (the window)
