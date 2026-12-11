@@ -716,33 +716,6 @@ impl App {
             } else if self.more_row(ui, p, "Pause Paladin", &waits_label(st, &wait)) {
                 self.send(ctx, "pause", "");
             }
-            if st["can_remove"].as_bool() == Some(true) {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(rect, 0.0, p.divider);
-                if self.more_row(ui, p, "Remove Paladin", "Removes Paladin from this PC for good") {
-                    self.confirming = Some("remove".into());
-                }
-                if self.confirming.as_deref() == Some("remove") {
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        ui.label(t("This removes Paladin for good. Are you sure?", 15.0, "semi", p.ink));
-                    });
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        if button(ui, p, "Not now", Kind::Secondary, Vec2::new(110.0, 40.0), 10, 14.5).clicked() {
-                            self.confirming = None;
-                        }
-                        if button(ui, p, "Yes, remove", Kind::Primary, Vec2::new(120.0, 40.0), 10, 14.5).clicked() {
-                            self.confirming = None;
-                            self.send(ctx, "retire", "confirm");
-                        }
-                    });
-                    ui.add_space(12.0);
-                }
-            }
         });
     }
 
@@ -1149,7 +1122,7 @@ impl App {
                 card(ui, p, |ui| {
                     for (head, text) in [
                         ("Tighten now, loosen later", "Blocking more applies at once. Anything that loosens Paladin waits your time lock first, so a weak moment passes before it takes effect."),
-                        ("A way out that respects you", "You can always remove Paladin. It waits the time lock and asks you twice, so nobody ends up stuck."),
+                        ("A way out that respects you", "Pause Paladin, which waits the time lock, then uninstall it from Windows Settings like any app. Nobody ends up stuck."),
                     ] {
                         ui.label(t(head, 16.0, "semi", p.ink));
                         ui.add_space(4.0);

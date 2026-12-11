@@ -215,7 +215,6 @@ paladin admin show             show it again while it's out
 paladin admin relock           change the admin password now
 paladin pause                  ask to switch everything off until 'resume' (waits)
 paladin resume                 switch everything back on
-paladin retire                 ask to remove Paladin for good (waits)
 paladin note lock <wait> <name>  lock away a note (asks for the text): reading it waits 1h to 30d
 paladin note open|show|close|delete <n>  ask to read a note, read it once open, lock it again, delete it
 paladin notes                  list your locked notes
@@ -553,7 +552,7 @@ It changes when you resume Paladin.", system::ADMIN_NAME));
         // settling in, as on the phone.
         "retire" => {
             if s.settled && !(s.paused || s.pc_paused) {
-                return Ok("Removing Paladin works while it's paused. Pause it first: that waits the time lock, then everything turns off and Remove is instant.".into());
+                return Ok("Uninstalling Paladin works while it's paused. Pause it first: that waits the time lock, then everything turns off and uninstalling from Windows Settings works at once.".into());
             }
             if arg != "confirm" {
                 let notes = if crate::service::notes::any() { ", and your locked notes with it. Open any you still need first" } else { "" };
@@ -783,7 +782,6 @@ pub fn status_json(s: &State, view: Option<&paladin_core::View>, now: i64) -> St
         "paused": s.paused || s.pc_paused,
         "pause_admin": s.pause_admin && s.paused,
         "admin_out": (s.pause_admin && s.paused) || s.reveal_until > now,
-        "can_remove": !s.settled || s.paused || s.pc_paused,
         "notices": s.notices.iter().map(|n| serde_json::json!({ "id": n.id, "text": n.text })).collect::<Vec<_>>(),
         "pass_left": if s.pass_until > now { left(s.pass_until - now) } else { String::new() },
         "back_at": if s.pass_until > now { local_text(s.pass_until) } else { String::new() },
@@ -1400,7 +1398,7 @@ mod tests {
         assert!(ctx.state.delay() > 0 && ctx.state.requests.iter().all(|r| r.ready_at() > now));
         assert!(!ctx.state.protection_off(now), "settling in ends a PC pause");
         // Once settled in, Remove works only while paused.
-        assert!(handle(&mut ctx, "retire", "confirm").starts_with("Removing Paladin works while it's paused"));
+        assert!(handle(&mut ctx, "retire", "confirm").starts_with("Uninstalling Paladin works while it's paused"));
         ctx.state.paused = true;
         assert_eq!(handle(&mut ctx, "retire", "confirm"), "");
         assert!(matches!(ctx.job.take(), Some(Job::Retire { request: None })));
