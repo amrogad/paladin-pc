@@ -32,6 +32,7 @@ Your account becomes a standard user when Paladin first opens. Paladin keeps a h
 ## What it does
 
 - Blocks adult sites in every app, using a filter that runs on your own PC. It looks up the sites it lets through with Quad9.
+- Blocks torrent sites that also carry porn, and torrent search engines, in every app, so a torrent app's built-in search can't reach them either. Sites for one kind of content, like YTS, EZTV, nyaa or FitGirl, stay open. Unblocking one waits the lock.
 - Filters searches in Edge. Adult searches, NSFW posts on Reddit and adult-content settings on a few social sites stay closed. Other sites pass through untouched.
 - Keeps one browser. Other browsers can't run, because they could go around the filter. Edge is the way onto the web, unless you allow another one.
 - Blocks any app or site you add, at once. Unblocking it waits the time lock, and nothing on the PC waits longer than that.

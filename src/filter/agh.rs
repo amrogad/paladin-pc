@@ -9,6 +9,8 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 pub const BYPASS_LIST: &str = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt";
+/// Torrent sites that also carry porn, and torrent search engines (made by scripts/torrent-list.py).
+pub const TORRENT_LIST: &str = "https://raw.githubusercontent.com/amrogad/paladin-pc/main/assets/torrent-sites.txt";
 
 pub struct Agh {
     addr: String,
@@ -181,15 +183,15 @@ impl Agh {
         Ok(loaded)
     }
 
-    /// Which of Paladin's own blocks catch this name: the bypass list, an adult list, or a rule of the user's.
+    /// Which of Paladin's own blocks catch this name: the bypass list, the torrent list, an adult list, or a
+    /// rule of the user's.
     pub fn hits(&self, host: &str) -> Result<Hits> {
         let status = self.call("GET", "/control/filtering/status", None)?;
-        let bypass_id = status["filters"]
-            .as_array()
-            .and_then(|f| f.iter().find(|x| x["url"] == BYPASS_LIST))
-            .and_then(|x| x["id"].as_i64());
+        let id_of = |url: &str| {
+            status["filters"].as_array().and_then(|f| f.iter().find(|x| x["url"] == url)).and_then(|x| x["id"].as_i64())
+        };
         let check = self.call("GET", &format!("/control/filtering/check_host?name={host}"), None)?;
-        Ok(hits_from(&check, bypass_id))
+        Ok(hits_from(&check, id_of(BYPASS_LIST), id_of(TORRENT_LIST)))
     }
     /// No query log and no statistics, ever: browsing stays private. Anything already stored is cleared
     /// the moment logging is found switched on. Newer AdGuard Home versions have `/control/querylog/config`;
@@ -246,12 +248,13 @@ impl Agh {
 #[derive(Debug, Default, PartialEq)]
 pub struct Hits {
     pub bypass: bool,
+    pub torrent: bool,
     pub adult_list: bool,
     /// A block rule of the user's own (a site or a keyword they blocked).
     pub user: bool,
 }
 
-fn hits_from(check: &Value, bypass_id: Option<i64>) -> Hits {
+fn hits_from(check: &Value, bypass_id: Option<i64>, torrent_id: Option<i64>) -> Hits {
     let mut h = Hits::default();
     if !check["reason"].as_str().is_some_and(|r| r.starts_with("FilteredBlack")) {
         return h;
@@ -263,6 +266,7 @@ fn hits_from(check: &Value, bypass_id: Option<i64>) -> Hits {
         match r["filter_list_id"].as_i64() {
             Some(0) => h.user = true,
             Some(id) if Some(id) == bypass_id => h.bypass = true,
+            Some(id) if Some(id) == torrent_id => h.torrent = true,
             Some(_) => h.adult_list = true,
             None => {}
         }
@@ -326,12 +330,13 @@ mod tests {
     #[test]
     fn hits_name_the_list() {
         let check = json!({ "reason": "FilteredBlackList", "rules": [{ "text": "||x.com^", "filter_list_id": 7 }] });
-        assert_eq!(hits_from(&check, Some(7)), Hits { bypass: true, ..Default::default() });
-        assert_eq!(hits_from(&check, Some(3)), Hits { adult_list: true, ..Default::default() });
+        assert_eq!(hits_from(&check, Some(7), Some(8)), Hits { bypass: true, ..Default::default() });
+        assert_eq!(hits_from(&check, Some(3), Some(7)), Hits { torrent: true, ..Default::default() });
+        assert_eq!(hits_from(&check, Some(3), Some(4)), Hits { adult_list: true, ..Default::default() });
         let mine = json!({ "reason": "FilteredBlackList", "rules": [{ "text": "||x.com^", "filter_list_id": 0 }] });
-        assert!(hits_from(&mine, None).user);
+        assert!(hits_from(&mine, None, None).user);
         let open = json!({ "reason": "NotFilteredNotFound", "rules": [] });
-        assert_eq!(hits_from(&open, Some(7)), Hits::default());
+        assert_eq!(hits_from(&open, Some(7), Some(8)), Hits::default());
     }
 
     #[test]

@@ -914,6 +914,8 @@ fn unblock_wait_reason(verdict: Verdict, hits: &crate::filter::agh::Hits) -> Opt
         Some("One of the two family filters flags it as adult.")
     } else if hits.bypass {
         Some("It's a VPN, proxy or DNS-bypass site.")
+    } else if hits.torrent {
+        Some("It's a torrent site that also carries porn, or a torrent search engine.")
     } else if hits.adult_list {
         Some("It's on Paladin's adult list.")
     } else if hits.user {
@@ -1598,7 +1600,12 @@ mod tests {
         assert!(unblock_wait_reason(Verdict::Clean, &none).is_none());
         assert!(unblock_wait_reason(Verdict::Flagged, &none).is_some());
         assert!(unblock_wait_reason(Verdict::Unknown, &none).is_some());
-        for h in [Hits { bypass: true, ..Default::default() }, Hits { adult_list: true, ..Default::default() }, Hits { user: true, ..Default::default() }] {
+        for h in [
+            Hits { bypass: true, ..Default::default() },
+            Hits { torrent: true, ..Default::default() },
+            Hits { adult_list: true, ..Default::default() },
+            Hits { user: true, ..Default::default() },
+        ] {
             assert!(unblock_wait_reason(Verdict::Clean, &h).is_some(), "{h:?}");
         }
     }

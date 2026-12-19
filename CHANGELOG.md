@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 beta (2026-12-20)
+
+- Torrent sites that also carry porn, and torrent search engines like BTDig, are blocked in every app, so a torrent app's own search (qBittorrent's plugins) can't reach them either. Sites for one kind of content (YTS, EZTV, nyaa, FitGirl, DODI, archive.org) stay open. Unblocking one waits the time lock. The list is `assets/torrent-sites.txt`, made by `scripts/torrent-list.py` from Jackett's site definitions, and updates without a new release.
+
 ## 0.1.0 beta (2026-12-11)
 
 First public beta for Windows. The Android app moved to its own repository, [amrogad/paladin](https://github.com/amrogad/paladin).

@@ -30,5 +30,7 @@ and release steps.
 
 ## Lists
 
-The DNS lists come from HaGeZi and OISD. Before scale, mirror them on Paladin's own static hosting so
-upstream is never hammered, and keep the last good list when a download fails (AdGuard Home already does).
+The DNS lists come from HaGeZi and OISD, plus Paladin's own torrent list (`assets/torrent-sites.txt`; rerun
+`scripts/torrent-list.py` on a fresh copy of Jackett's definitions to refresh it). Before scale, mirror them
+on Paladin's own static hosting so upstream is never hammered, and keep the last good list when a download
+fails (AdGuard Home already does).

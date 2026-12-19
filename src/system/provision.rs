@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use serde_json::json;
 
-use crate::filter::agh::{Agh, BYPASS_LIST};
+use crate::filter::agh::{Agh, BYPASS_LIST, TORRENT_LIST};
 use crate::filter::upstreams;
 use crate::service::handler;
 use crate::system::secrets;
@@ -25,10 +25,11 @@ pub const DOH_ADDRESSES: &[&str] = &[
     "2a10:50c0::ad2:ff", "2620:119:35::35", "2620:119:53::53", "2a07:e340::2",
 ];
 const AGH_ZIP: &str = "https://static.adguard.com/adguardhome/release/AdGuardHome_windows_amd64.zip";
-pub const LISTS: [(&str, &str); 3] = [
+pub const LISTS: [(&str, &str); 4] = [
     ("OISD NSFW", "https://nsfw.oisd.nl"),
     ("HaGeZi NSFW", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/nsfw.txt"),
     ("HaGeZi DoH/VPN/proxy bypass", BYPASS_LIST),
+    ("Paladin torrent sites", TORRENT_LIST),
 ];
 
 pub fn provision(s: &mut State) -> Result<()> {
